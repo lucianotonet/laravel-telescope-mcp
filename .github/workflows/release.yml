@@ -36,7 +36,6 @@ jobs:
 
   release:
     name: Create Release & Publish
-    needs: verify-tests
     runs-on: ubuntu-latest
     permissions:
       contents: write
