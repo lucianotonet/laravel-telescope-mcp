@@ -85,7 +85,7 @@ class MailTool extends Tool
                 'id' => $entry->id,
                 'subject' => $content['subject'] ?? 'No Subject',
                 'to' => implode(', ', $to),
-                'created_at' => isset($content['created_at']) ? DateFormatter::format($content['created_at']) : 'Unknown',
+                'created_at' => DateFormatter::format($entry->createdAt ?? null),
             ];
         }
 
@@ -118,7 +118,7 @@ class MailTool extends Tool
         }
 
         $content = is_array($entry->content) ? $entry->content : [];
-        $createdAt = isset($content['created_at']) ? DateFormatter::format($content['created_at']) : 'Unknown';
+        $createdAt = DateFormatter::format($entry->createdAt ?? null);
 
         $output = "Email Details:\n\n";
         $output .= "ID: {$entry->id}\nSubject: " . ($content['subject'] ?? 'No Subject') . "\n";

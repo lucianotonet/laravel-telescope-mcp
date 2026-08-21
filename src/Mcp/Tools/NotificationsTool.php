@@ -73,7 +73,7 @@ class NotificationsTool extends Tool
                 'channel' => $content['channel'] ?? 'Unknown',
                 'notification' => $content['notification'] ?? 'Unknown',
                 'notifiable' => $content['notifiable'] ?? 'Unknown',
-                'created_at' => isset($content['created_at']) ? DateFormatter::format($content['created_at']) : 'Unknown',
+                'created_at' => DateFormatter::format($entry->createdAt ?? null),
             ];
         }
 
@@ -114,7 +114,7 @@ class NotificationsTool extends Tool
         }
 
         $content = is_array($entry->content) ? $entry->content : [];
-        $createdAt = isset($content['created_at']) ? DateFormatter::format($content['created_at']) : 'Unknown';
+        $createdAt = DateFormatter::format($entry->createdAt ?? null);
 
         $output = "Notification Details:\n\n";
         $output .= "ID: {$entry->id}\n";

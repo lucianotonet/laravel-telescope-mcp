@@ -97,7 +97,7 @@ class RequestsTool extends Tool
                 'uri' => $uri,
                 'status' => $status,
                 'duration' => $content['duration'] ?? 0,
-                'created_at' => isset($content['created_at']) ? DateFormatter::format($content['created_at']) : 'Unknown',
+                'created_at' => DateFormatter::format($entry->createdAt ?? null),
             ];
         }
 
@@ -139,7 +139,7 @@ class RequestsTool extends Tool
         }
 
         $content = is_array($entry->content) ? $entry->content : [];
-        $createdAt = isset($content['created_at']) ? DateFormatter::format($content['created_at']) : 'Unknown';
+        $createdAt = DateFormatter::format($entry->createdAt ?? null);
 
         $output = "HTTP Request Details:\n\n";
         $output .= "ID: {$entry->id}\nMethod: " . ($content['method'] ?? 'Unknown') . "\n";

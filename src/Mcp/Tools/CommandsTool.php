@@ -63,7 +63,7 @@ class CommandsTool extends Tool
         $commands = [];
         foreach ($entries as $entry) {
             $content = is_array($entry->content) ? $entry->content : [];
-            $createdAt = isset($content['created_at']) ? DateFormatter::format($content['created_at']) : 'Unknown';
+            $createdAt = DateFormatter::format($entry->createdAt ?? null);
 
             $commands[] = [
                 'id' => $entry->id,
@@ -124,7 +124,7 @@ class CommandsTool extends Tool
         }
 
         $content = is_array($entry->content) ? $entry->content : [];
-        $createdAt = isset($content['created_at']) ? DateFormatter::format($content['created_at']) : 'Unknown';
+        $createdAt = DateFormatter::format($entry->createdAt ?? null);
 
         $output = "Command Details:\n\n";
         $output .= "ID: {$entry->id}\n";

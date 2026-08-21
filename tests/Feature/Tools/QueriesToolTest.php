@@ -148,3 +148,32 @@ test('queries tool details uses duration when available', function () {
     expect($text)->toContain('Duration: 150.00ms');
     expect($text)->toContain('"duration": 150');
 });
+
+test('queries tool widens the fetch window when filtering slow queries', function () {
+    $captured = null;
+    $repository = Mockery::mock(EntriesRepository::class);
+    $repository->shouldReceive('get')
+        ->with(EntryType::QUERY, Mockery::capture($captured))
+        ->once()
+        ->andReturn(collect());
+
+    $tool = new QueriesTool();
+    $tool->handle(new Request(['slow' => true, 'limit' => 50]), $repository);
+
+    expect($captured)->toBeInstanceOf(EntryQueryOptions::class);
+    expect($captured->limit)->toBe(1000);
+});
+
+test('queries tool uses the requested limit when not filtering slow queries', function () {
+    $captured = null;
+    $repository = Mockery::mock(EntriesRepository::class);
+    $repository->shouldReceive('get')
+        ->with(EntryType::QUERY, Mockery::capture($captured))
+        ->once()
+        ->andReturn(collect());
+
+    $tool = new QueriesTool();
+    $tool->handle(new Request(['limit' => 25]), $repository);
+
+    expect($captured->limit)->toBe(25);
+});

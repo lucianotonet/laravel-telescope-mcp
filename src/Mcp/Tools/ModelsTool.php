@@ -79,7 +79,7 @@ class ModelsTool extends Tool
                 'action' => $content['action'] ?? 'Unknown',
                 'model' => $content['model'] ?? 'Unknown',
                 'model_id' => $content['model_id'] ?? 'N/A',
-                'created_at' => isset($content['created_at']) ? DateFormatter::format($content['created_at']) : 'Unknown',
+                'created_at' => DateFormatter::format($entry->createdAt ?? null),
             ];
         }
 
@@ -172,7 +172,7 @@ class ModelsTool extends Tool
         }
 
         $content = is_array($entry->content) ? $entry->content : [];
-        $createdAt = isset($content['created_at']) ? DateFormatter::format($content['created_at']) : 'Unknown';
+        $createdAt = DateFormatter::format($entry->createdAt ?? null);
 
         $output = "Model Operation Details:\n\n";
         $output .= "ID: {$entry->id}\n";

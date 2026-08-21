@@ -67,7 +67,7 @@ class ViewsTool extends Tool
                 'id' => $entry->id,
                 'name' => $content['name'] ?? 'Unknown',
                 'path' => $content['path'] ?? 'Unknown',
-                'created_at' => isset($content['created_at']) ? DateFormatter::format($content['created_at']) : 'Unknown',
+                'created_at' => DateFormatter::format($entry->createdAt ?? null),
             ];
         }
 
@@ -155,7 +155,7 @@ class ViewsTool extends Tool
         }
 
         $content = is_array($entry->content) ? $entry->content : [];
-        $createdAt = isset($content['created_at']) ? DateFormatter::format($content['created_at']) : 'Unknown';
+        $createdAt = DateFormatter::format($entry->createdAt ?? null);
 
         $output = "View Details:\n\n";
         $output .= "ID: {$entry->id}\n";

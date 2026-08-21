@@ -64,7 +64,7 @@ class RedisTool extends Tool
                 'command' => $content['command'] ?? 'Unknown',
                 'parameters' => $content['parameters'] ?? [],
                 'duration' => $content['duration'] ?? 0,
-                'created_at' => isset($content['created_at']) ? DateFormatter::format($content['created_at']) : 'Unknown',
+                'created_at' => DateFormatter::format($entry->createdAt ?? null),
             ];
         }
 
@@ -104,7 +104,7 @@ class RedisTool extends Tool
         }
 
         $content = is_array($entry->content) ? $entry->content : [];
-        $createdAt = isset($content['created_at']) ? DateFormatter::format($content['created_at']) : 'Unknown';
+        $createdAt = DateFormatter::format($entry->createdAt ?? null);
 
         $output = "Redis Operation Details:\n\n";
         $output .= "ID: {$entry->id}\n";

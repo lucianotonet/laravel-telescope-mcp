@@ -2,6 +2,12 @@
 
 All notable changes to `laravel-telescope-mcp` will be documented in this file.
 
+## [1.1.3] - 2026-08-21
+
+### Fixed
+- Timestamps now use the entry's own recorded time (`EntryResult->createdAt`) in all tools instead of a `created_at` field that Telescope never stores in entry content. This fixes `Unknown` timestamps in the `commands`, `queries`, `views`, `models`, `mail`, `redis`, `requests`, and `notifications` tools (same root cause previously fixed for `schedule`).
+- `queries` tool with `slow: true` now widens the fetched window (up to 1000 entries) before filtering, so slow queries are no longer missed when they are buried under many faster, more recent entries.
+
 ## [1.1.2] - 2026-08-21
 
 ### Fixed

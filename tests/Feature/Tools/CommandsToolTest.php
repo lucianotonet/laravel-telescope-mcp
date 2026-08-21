@@ -211,3 +211,33 @@ test('commands tool details render array-valued arguments and options', function
     expect($text)->toContain('tinker');
     expect($text)->not->toContain('Array to string conversion');
 });
+
+test('commands tool falls back to entry timestamp when content has no created_at', function () {
+    $entry = new EntryResult(
+        'cmd-1',
+        null,
+        'batch-1',
+        'command',
+        null,
+        [
+            'command' => 'test:command',
+            'exit_code' => 0,
+            // no created_at in content (Telescope real shape)
+        ],
+        now(),
+        []
+    );
+
+    $repository = Mockery::mock(EntriesRepository::class);
+    $repository->shouldReceive('get')
+        ->with(EntryType::COMMAND, Mockery::type(EntryQueryOptions::class))
+        ->once()
+        ->andReturn(collect([$entry]));
+
+    $tool = new CommandsTool();
+    $response = $tool->handle(new Request([]), $repository);
+
+    $text = $response->content()->toArray()['text'] ?? '';
+    expect($text)->toContain('test:command');
+    expect($text)->not->toContain('Unknown');
+});

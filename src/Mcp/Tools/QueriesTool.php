@@ -64,7 +64,11 @@ class QueriesTool extends Tool
         $slow = $request->boolean('slow', false);
 
         $options = new EntryQueryOptions();
-        $options->limit($limit);
+        // When looking for slow queries, widen the fetch window. Slow queries are
+        // easily buried under many faster, more recent entries, so scanning only
+        // the default (recent) page can miss them entirely.
+        $fetchLimit = $slow ? min(1000, max($limit * 20, 500)) : $limit;
+        $options->limit($fetchLimit);
 
         $entries = $repository->get(EntryType::QUERY, $options);
         if (empty($entries)) {
@@ -75,7 +79,7 @@ class QueriesTool extends Tool
 
         foreach ($entries as $entry) {
             $content = is_array($entry->content) ? $entry->content : [];
-            $createdAt = isset($content['created_at']) ? DateFormatter::format($content['created_at']) : 'Unknown';
+            $createdAt = DateFormatter::format($entry->createdAt ?? null);
 
             $duration = $content['duration'] ?? $content['time'] ?? 0;
             $isSlow = $duration > 100; // Queries taking more than 100ms are considered slow
@@ -92,6 +96,12 @@ class QueriesTool extends Tool
                 'connection' => $content['connection'] ?? 'default',
                 'created_at' => $createdAt,
             ];
+        }
+
+        // When scanning a wider window for slow queries, still respect the
+        // requested maximum number of results.
+        if (count($queries) > $limit) {
+            $queries = array_slice($queries, 0, $limit);
         }
 
         // Tabular formatting for readability
@@ -234,7 +244,7 @@ class QueriesTool extends Tool
         }
 
         $content = is_array($entry->content) ? $entry->content : [];
-        $createdAt = isset($content['created_at']) ? DateFormatter::format($content['created_at']) : 'Unknown';
+        $createdAt = DateFormatter::format($entry->createdAt ?? null);
         $duration = $content['duration'] ?? $content['time'] ?? 0;
 
         // Detailed formatting of the query
