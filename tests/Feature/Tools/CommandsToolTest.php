@@ -149,3 +149,65 @@ test('commands tool shows error status for failed commands', function () {
 
     expect($response->content()->toArray()['text'] ?? '')->toContain('Error');
 });
+
+test('commands tool handles array-valued arguments without crashing', function () {
+    $entry = new EntryResult(
+        'cmd-tinker',
+        null,
+        'batch-1',
+        'command',
+        null,
+        [
+            'command' => 'tinker',
+            'exit_code' => 0,
+            'arguments' => ['command' => 'tinker', 'include' => []],
+            'options' => ['include' => [], 'execute' => 'some code'],
+            'created_at' => now()->toIso8601String(),
+        ],
+        now(),
+        []
+    );
+
+    $repository = Mockery::mock(EntriesRepository::class);
+    $repository->shouldReceive('get')
+        ->with(EntryType::COMMAND, Mockery::type(EntryQueryOptions::class))
+        ->once()
+        ->andReturn(collect([$entry]));
+
+    $tool = new CommandsTool();
+    $response = $tool->handle(new Request([]), $repository);
+
+    $text = $response->content()->toArray()['text'] ?? '';
+    expect($text)->toContain('Command Executions');
+    expect($text)->toContain('tinker');
+});
+
+test('commands tool details render array-valued arguments and options', function () {
+    $entry = new EntryResult(
+        'cmd-tinker',
+        null,
+        'batch-1',
+        'command',
+        null,
+        [
+            'command' => 'tinker',
+            'exit_code' => 0,
+            'arguments' => ['command' => 'tinker', 'include' => []],
+            'options' => ['include' => [], 'execute' => 'some code'],
+            'created_at' => now()->toIso8601String(),
+        ],
+        now(),
+        []
+    );
+
+    $repository = Mockery::mock(EntriesRepository::class);
+    $repository->shouldReceive('find')->with('cmd-tinker')->once()->andReturn($entry);
+
+    $tool = new CommandsTool();
+    $response = $tool->handle(new Request(['id' => 'cmd-tinker']), $repository);
+
+    $text = $response->content()->toArray()['text'] ?? '';
+    expect($text)->toContain('Command Details');
+    expect($text)->toContain('tinker');
+    expect($text)->not->toContain('Array to string conversion');
+});

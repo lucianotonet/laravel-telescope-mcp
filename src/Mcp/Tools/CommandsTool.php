@@ -69,7 +69,9 @@ class CommandsTool extends Tool
                 'id' => $entry->id,
                 'command' => $content['command'] ?? 'Unknown',
                 'exit_code' => $content['exit_code'] ?? 0,
-                'arguments' => isset($content['arguments']) ? implode(' ', $content['arguments']) : '',
+                'arguments' => isset($content['arguments'])
+                    ? implode(' ', array_map([$this, 'formatArgument'], (array) $content['arguments']))
+                    : '',
                 'created_at' => $createdAt,
             ];
         }
@@ -133,7 +135,7 @@ class CommandsTool extends Tool
         if (!empty($content['arguments'])) {
             $output .= "Arguments:\n";
             foreach ($content['arguments'] as $arg) {
-                $output .= "  - {$arg}\n";
+                $output .= '  - ' . $this->formatArgument($arg) . "\n";
             }
             $output .= "\n";
         }
@@ -144,7 +146,7 @@ class CommandsTool extends Tool
                 if (is_bool($value)) {
                     $output .= $value ? "  --{$key}\n" : '';
                 } else {
-                    $output .= "  --{$key}=" . (is_array($value) ? implode(',', $value) : $value) . "\n";
+                    $output .= "  --{$key}=" . $this->formatArgument($value) . "\n";
                 }
             }
             $output .= "\n";
@@ -182,5 +184,29 @@ class CommandsTool extends Tool
         } else {
             return (string) $value;
         }
+    }
+
+    /**
+     * Safely cast a command argument or option value to a string.
+     *
+     * Telescope may store array-valued arguments (e.g. the `include` option of
+     * `php artisan tinker` is recorded as `[]`), which would otherwise trigger
+     * an "Array to string conversion" error when interpolated into output.
+     */
+    protected function formatArgument($value): string
+    {
+        if (is_array($value) || is_object($value)) {
+            return json_encode($value);
+        }
+
+        if (is_bool($value)) {
+            return $value ? 'true' : 'false';
+        }
+
+        if (is_null($value)) {
+            return '';
+        }
+
+        return (string) $value;
     }
 }
