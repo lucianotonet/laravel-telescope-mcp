@@ -125,7 +125,7 @@ test('schedule tool shows failed status for failed tasks', function () {
     expect($response->content()->toArray()['text'] ?? '')->toContain('Failed');
 });
 
-test('schedule tool shows running status for tasks without exit code', function () {
+test('schedule tool shows recorded status for tasks without exit code', function () {
     $entry = new EntryResult(
         'schedule-1',
         null,
@@ -152,5 +152,35 @@ test('schedule tool shows running status for tasks without exit code', function 
     $tool = new ScheduleTool();
     $response = $tool->handle(new Request([]), $repository);
 
-    expect($response->content()->toArray()['text'] ?? '')->toContain('Running');
+    expect($response->content()->toArray()['text'] ?? '')->toContain('Recorded');
+});
+
+test('schedule tool uses entry timestamp when content has no created_at', function () {
+    $entry = new EntryResult(
+        'schedule-1',
+        null,
+        'batch-1',
+        'scheduled_task',
+        null,
+        [
+            'command' => 'test:command',
+            'expression' => '0 * * * *',
+            'description' => 'Hourly test command',
+        ],
+        now(),
+        []
+    );
+
+    $repository = Mockery::mock(EntriesRepository::class);
+    $repository->shouldReceive('get')
+        ->with(EntryType::SCHEDULED_TASK, Mockery::type(EntryQueryOptions::class))
+        ->once()
+        ->andReturn(collect([$entry]));
+
+    $tool = new ScheduleTool();
+    $response = $tool->handle(new Request([]), $repository);
+
+    $text = $response->content()->toArray()['text'] ?? '';
+    expect($text)->toContain('Recorded');
+    expect($text)->not->toContain('Unknown');
 });

@@ -2,6 +2,12 @@
 
 All notable changes to `laravel-telescope-mcp` will be documented in this file.
 
+## [1.1.2] - 2026-08-21
+
+### Fixed
+- `commands` tool no longer crashes with "Array to string conversion" when a recorded command has array-valued arguments (e.g. `php artisan tinker` stores `include: []`). Argument and option values are now safely stringified via a new `formatArgument()` helper.
+- `schedule` tool now uses the entry's own timestamp instead of a `created_at` field that Telescope never records, so tasks show a real date instead of "Unknown". Tasks without an `exit_code` (the normal case for Telescope's scheduled-task watcher) are now labeled "Recorded" instead of the misleading "Running".
+
 ## [1.0.0] - 2026-02-04
 
 ### Added

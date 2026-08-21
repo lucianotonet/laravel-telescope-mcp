@@ -55,7 +55,7 @@ class ScheduleTool extends Tool
         foreach ($entries as $entry) {
             $content = is_array($entry->content) ? $entry->content : [];
             $exitCode = $content['exit_code'] ?? null;
-            $status = $exitCode === 0 ? 'Success' : ($exitCode === null ? 'Running' : 'Failed');
+            $status = $exitCode === 0 ? 'Success' : ($exitCode === null ? 'Recorded' : 'Failed');
 
             $tasks[] = [
                 'id' => $entry->id,
@@ -63,7 +63,7 @@ class ScheduleTool extends Tool
                 'expression' => $content['expression'] ?? 'Unknown',
                 'description' => $content['description'] ?? '',
                 'status' => $status,
-                'created_at' => isset($content['created_at']) ? DateFormatter::format($content['created_at']) : 'Unknown',
+                'created_at' => DateFormatter::format($entry->createdAt ?? null),
             ];
         }
 
@@ -106,10 +106,10 @@ class ScheduleTool extends Tool
         }
 
         $content = is_array($entry->content) ? $entry->content : [];
-        $createdAt = isset($content['created_at']) ? DateFormatter::format($content['created_at']) : 'Unknown';
+        $createdAt = DateFormatter::format($entry->createdAt ?? null);
 
         $exitCode = $content['exit_code'] ?? null;
-        $status = $exitCode === 0 ? 'Success' : ($exitCode === null ? 'Running' : 'Failed');
+        $status = $exitCode === 0 ? 'Success' : ($exitCode === null ? 'Recorded' : 'Failed');
 
         $output = "Scheduled Task Details:\n\n";
         $output .= "ID: {$entry->id}\n";
