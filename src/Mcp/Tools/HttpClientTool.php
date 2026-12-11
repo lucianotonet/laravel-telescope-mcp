@@ -46,18 +46,13 @@ class HttpClientTool extends Tool
     protected function listRequests(Request $request, EntriesRepository $repository): Response
     {
         $limit = min($request->integer('limit', 50), 100);
-        $options = new EntryQueryOptions();
-        $options->limit($limit);
+        $methodFilter = $request->get('method');
+        $statusFilter = $request->get('status');
+        $urlFilter = $request->get('url');
 
-        if ($method = $request->get('method')) {
-            $options->tag($method);
-        }
-        if ($status = $request->get('status')) {
-            $options->tag((string) $status);
-        }
-        if ($url = $request->get('url')) {
-            $options->tag($url);
-        }
+        // Telescope tags client requests with the host only, so filter on the entry content instead.
+        $options = new EntryQueryOptions();
+        $options->limit(($methodFilter !== null || $statusFilter !== null || $urlFilter !== null) ? 100 : $limit);
 
         $entries = $repository->get(EntryType::CLIENT_REQUEST, $options);
         if (empty($entries)) {
@@ -67,6 +62,19 @@ class HttpClientTool extends Tool
         $requests = [];
         foreach ($entries as $entry) {
             $content = is_array($entry->content) ? $entry->content : [];
+
+            if ($methodFilter !== null && strtoupper((string) $methodFilter) !== strtoupper((string) ($content['method'] ?? ''))) {
+                continue;
+            }
+
+            if ($statusFilter !== null && (int) $statusFilter !== (int) ($content['response_status'] ?? 0)) {
+                continue;
+            }
+
+            if ($urlFilter !== null && stripos((string) ($content['uri'] ?? ''), (string) $urlFilter) === false) {
+                continue;
+            }
+
             $requests[] = [
                 'id' => $entry->id,
                 'method' => $content['method'] ?? 'Unknown',
@@ -76,6 +84,8 @@ class HttpClientTool extends Tool
                 'created_at' => DateFormatter::format($entry->createdAt),
             ];
         }
+
+        $requests = array_slice($requests, 0, $limit);
 
         $table = "HTTP Client Requests:\n\n";
         $table .= sprintf("%-5s %-6s %-50s %-7s %-8s %-20s\n", "ID", "Method", "URL", "Status", "Time(s)", "Created At");

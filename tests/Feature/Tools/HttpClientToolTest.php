@@ -152,3 +152,66 @@ test('http client tool filters by status code', function () {
 
     expect($response->content()->toArray()['text'] ?? '')->toContain('404');
 });
+
+test('http client tool filters by method status and url without tags', function () {
+    $entries = collect([
+        new EntryResult('http-1', null, 'batch-1', 'client_request', null, [
+            'method' => 'POST',
+            'uri' => 'https://api.example.com/v1/orders?page=2',
+            'response_status' => 422,
+            'duration' => 120,
+        ], now(), []),
+        new EntryResult('http-2', null, 'batch-2', 'client_request', null, [
+            'method' => 'GET',
+            'uri' => 'https://api.example.com/v1/orders',
+            'response_status' => 422,
+            'duration' => 80,
+        ], now(), []),
+        new EntryResult('http-3', null, 'batch-3', 'client_request', null, [
+            'method' => 'POST',
+            'uri' => 'https://other.example.com/v1/orders',
+            'response_status' => 200,
+            'duration' => 60,
+        ], now(), []),
+    ]);
+
+    $repository = Mockery::mock(EntriesRepository::class);
+    $repository->shouldReceive('get')
+        ->with(EntryType::CLIENT_REQUEST, Mockery::on(fn(EntryQueryOptions $options) => $options->tag === null && $options->limit === 100))
+        ->once()
+        ->andReturn($entries);
+
+    $tool = new HttpClientTool();
+    $response = $tool->handle(new Request([
+        'method' => 'post',
+        'status' => 422,
+        'url' => 'API.example.com/v1/orders',
+    ]), $repository);
+
+    $text = $response->content()->toArray()['text'] ?? '';
+    expect($text)->toContain('http-1');
+    expect($text)->not->toContain('http-2');
+    expect($text)->not->toContain('http-3');
+});
+
+test('http client tool applies the limit after filtering', function () {
+    $entries = collect(range(1, 5))->map(fn(int $i) => new EntryResult("http-{$i}", null, "batch-{$i}", 'client_request', null, [
+        'method' => 'GET',
+        'uri' => "https://api.example.com/items/{$i}",
+        'response_status' => 500,
+        'duration' => 10,
+    ], now(), []));
+
+    $repository = Mockery::mock(EntriesRepository::class);
+    $repository->shouldReceive('get')
+        ->with(EntryType::CLIENT_REQUEST, Mockery::type(EntryQueryOptions::class))
+        ->once()
+        ->andReturn($entries);
+
+    $tool = new HttpClientTool();
+    $response = $tool->handle(new Request(['status' => 500, 'limit' => 2]), $repository);
+
+    $text = $response->content()->toArray()['text'] ?? '';
+    expect($text)->toContain('"total": 2');
+    expect($text)->not->toContain('http-3');
+});
