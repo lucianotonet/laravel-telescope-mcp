@@ -3,8 +3,8 @@
 namespace LucianoTonet\TelescopeMcp\Console;
 
 use Illuminate\Console\Command;
+use Laravel\Mcp\Facades\Mcp;
 use Laravel\Telescope\Contracts\EntriesRepository;
-use LucianoTonet\TelescopeMcp\Mcp\Servers\TelescopeServer;
 
 class McpServerCommand extends Command
 {
@@ -33,15 +33,19 @@ class McpServerCommand extends Command
         ini_set('log_errors', '1');
         ini_set('error_log', 'php://stderr');
 
+        $server = Mcp::getLocalServer(config('telescope-mcp.path', 'telescope-mcp'));
+
+        if ($server === null) {
+            $this->error('The Telescope MCP local server is not registered.', 'stderr');
+            return self::FAILURE;
+        }
+
         try {
-            $transport = new \Laravel\Mcp\Server\Transport\StdioTransport(uniqid());
-            $server = new TelescopeServer($transport);
-
-            $server->start();
-
             $this->info('Telescope MCP Server started in stdio mode', 'stderr');
 
-            $transport->run();
+            // Run the server registered with Mcp::local(), as mcp:start does, so laravel/mcp
+            // builds the stdio transport for whichever version is installed.
+            $server();
 
         } catch (\Exception $e) {
             $this->error('MCP Server Error: ' . $e->getMessage(), 'stderr');
