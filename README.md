@@ -18,6 +18,7 @@ Telescope MCP exposes all Laravel Telescope telemetry data via the Model Context
 - PHP 8.3+
 - Laravel 11, 12 or 13
 - Laravel Telescope 5.0+
+- Laravel MCP 0.5.3+, including 1.x
 
 > [!IMPORTANT]
 > The HTTP MCP endpoint is **not authenticated by default**. If you expose it online, enable authentication first (see "Secure Streamable HTTP in IDEs").

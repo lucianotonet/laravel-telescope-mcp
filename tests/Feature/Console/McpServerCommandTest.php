@@ -40,13 +40,36 @@ test('provider registers telescope-mcp local server via Mcp::local', function ()
     expect($server)->toBeCallable();
 });
 
-test('mcp server resolves and starts StdioTransport without throwing', function () {
+test('mcp server command runs the local server registered with Mcp::local', function () {
+    $this->app->instance(EntriesRepository::class, Mockery::mock(EntriesRepository::class));
+    $started = false;
+
+    Mcp::shouldReceive('getLocalServer')
+        ->once()
+        ->with('telescope-mcp')
+        ->andReturn(function () use (&$started) {
+            $started = true;
+        });
+
+    $this->artisan('telescope-mcp:server')->assertExitCode(0);
+
+    expect($started)->toBeTrue();
+});
+
+test('mcp server command fails when the local server is not registered', function () {
     $this->app->instance(EntriesRepository::class, Mockery::mock(EntriesRepository::class));
 
-    $transport = new \Laravel\Mcp\Server\Transport\StdioTransport(uniqid());
-    $server = new \LucianoTonet\TelescopeMcp\Mcp\Servers\TelescopeServer($transport);
+    Mcp::shouldReceive('getLocalServer')->once()->andReturn(null);
 
-    $server->start();
+    $this->artisan('telescope-mcp:server')->assertExitCode(1);
+});
 
-    expect($transport)->toBeInstanceOf(\Laravel\Mcp\Server\Transport\StdioTransport::class);
+test('mcp server command fails cleanly when the server throws an error', function () {
+    $this->app->instance(EntriesRepository::class, Mockery::mock(EntriesRepository::class));
+
+    Mcp::shouldReceive('getLocalServer')->once()->andReturn(function () {
+        throw new \TypeError('Transport could not be built');
+    });
+
+    $this->artisan('telescope-mcp:server')->assertExitCode(1);
 });
