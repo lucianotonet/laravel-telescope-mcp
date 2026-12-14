@@ -215,3 +215,41 @@ test('http client tool applies the limit after filtering', function () {
     expect($text)->toContain('"total": 2');
     expect($text)->not->toContain('http-3');
 });
+
+test('http client tool filters by status 0 for failed connections', function () {
+    $entries = collect([
+        // Telescope records a ConnectionFailed request without a response_status.
+        new EntryResult('http-1', null, 'batch-1', 'client_request', null, [
+            'method' => 'GET',
+            'uri' => 'https://down.example.com/health',
+            'headers' => [],
+            'payload' => [],
+        ], now(), []),
+        new EntryResult('http-2', null, 'batch-2', 'client_request', null, [
+            'method' => 'GET',
+            'uri' => 'https://api.example.com/health',
+            'response_status' => 200,
+            'duration' => 40,
+        ], now(), []),
+        new EntryResult('http-3', null, 'batch-3', 'client_request', null, [
+            'method' => 'GET',
+            'uri' => 'https://api.example.com/broken',
+            'response_status' => 500,
+            'duration' => 70,
+        ], now(), []),
+    ]);
+
+    $repository = Mockery::mock(EntriesRepository::class);
+    $repository->shouldReceive('get')
+        ->with(EntryType::CLIENT_REQUEST, Mockery::type(EntryQueryOptions::class))
+        ->once()
+        ->andReturn($entries);
+
+    $tool = new HttpClientTool();
+    $response = $tool->handle(new Request(['status' => 0]), $repository);
+
+    $text = $response->content()->toArray()['text'] ?? '';
+    expect($text)->toContain('http-1');
+    expect($text)->not->toContain('http-2');
+    expect($text)->not->toContain('http-3');
+});
