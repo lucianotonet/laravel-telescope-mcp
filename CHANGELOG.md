@@ -2,6 +2,17 @@
 
 All notable changes to `laravel-telescope-mcp` will be documented in this file.
 
+## [1.2.0] - 2026-12-14
+
+### Added
+- Support `laravel/mcp` `^0.9.0` and `^1.0` alongside `^0.5.3|^0.6.0|^0.7.0|^0.8.0`. Unblocks apps that fail `composer audit` on patched `laravel/mcp` 1.x (GHSA-m25c-38v7-94p8, GHSA-xm6v-m5jf-fqcc, GHSA-mx2h-h55v-pm44). Thanks @jdharding92 (#29).
+- `telescope-mcp:server` now runs the server registered with `Mcp::local()` (same path as `mcp:start`) instead of building `StdioTransport` by hand, fixing `TypeError` and dead stdio mode on `laravel/mcp` 1.x (#29).
+- README requirements now list `Laravel MCP 0.5.3+, including 1.x` (#29).
+
+### Fixed
+- `http-client` tool `method`, `status` and `url` filters now match against entry content instead of Telescope tags (Telescope only tags client requests with the host). `method` matches case-insensitively, `status` exactly (including `0` for failed connections), `url` as case-insensitive substring, same pattern as the `requests` tool. When any filter is set, up to 100 entries are fetched and `limit` applies after filtering. Thanks @jdharding92 (#30).
+- `McpServerCommand` now catches `\Throwable` instead of only `\Exception`, so transport build errors (`TypeError`/`Error`) fail cleanly with exit 1 (#29).
+
 ## [1.1.3] - 2026-08-21
 
 ### Fixed
