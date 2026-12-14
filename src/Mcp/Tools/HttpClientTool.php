@@ -37,9 +37,9 @@ class HttpClientTool extends Tool
         return [
             'id' => $schema->string()->description('ID of specific HTTP client request'),
             'limit' => $schema->integer()->default(50)->description('Max requests'),
-            'method' => $schema->string()->description('Filter by HTTP method (GET, POST, etc)'),
-            'status' => $schema->integer()->description('Filter by HTTP status code'),
-            'url' => $schema->string()->description('Filter by URL (partial match)'),
+            'method' => $schema->string()->description('Filter by HTTP method (GET, POST, etc), within the latest 100 requests'),
+            'status' => $schema->integer()->description('Filter by HTTP status code, within the latest 100 requests'),
+            'url' => $schema->string()->description('Filter by URL (partial match), within the latest 100 requests'),
         ];
     }
 
