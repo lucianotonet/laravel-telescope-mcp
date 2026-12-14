@@ -2,6 +2,11 @@
 
 All notable changes to `laravel-telescope-mcp` will be documented in this file.
 
+## [Unreleased]
+
+### Changed
+- README: document that Telescope ≥ 5.29 requires Laravel 12+ (dependency floor bump in [laravel/telescope#1789](https://github.com/laravel/telescope/pull/1789)). Laravel 11 continues to work with Telescope ≤ 5.28 via Composer resolution; package constraints remain `laravel/framework: ^11|^12|^13` and `laravel/telescope: ^5.0`.
+
 ## [1.2.0] - 2026-12-14
 
 ### Added

@@ -20,6 +20,9 @@ Telescope MCP exposes all Laravel Telescope telemetry data via the Model Context
 - Laravel Telescope 5.0+
 - Laravel MCP 0.5.3+, including 1.x
 
+> [!NOTE]
+> **Telescope ≥ 5.29** (released Nov 2026) requires **Laravel 12 or 13** only. On Laravel 11, Composer will resolve an older Telescope 5.x (≤ 5.28). This package keeps `laravel/telescope: ^5.0` and continues to support Laravel 11 with those older Telescope releases.
+
 > [!IMPORTANT]
 > The HTTP MCP endpoint is **not authenticated by default**. If you expose it online, enable authentication first (see "Secure Streamable HTTP in IDEs").
 
