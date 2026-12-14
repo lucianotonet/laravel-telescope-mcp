@@ -47,7 +47,7 @@ class McpServerCommand extends Command
             // builds the stdio transport for whichever version is installed.
             $server();
 
-        } catch (\Exception $e) {
+        } catch (\Throwable $e) {
             $this->error('MCP Server Error: ' . $e->getMessage(), 'stderr');
             $this->error($e->getTraceAsString(), 'stderr');
             return self::FAILURE;

@@ -63,3 +63,13 @@ test('mcp server command fails when the local server is not registered', functio
 
     $this->artisan('telescope-mcp:server')->assertExitCode(1);
 });
+
+test('mcp server command fails cleanly when the server throws an error', function () {
+    $this->app->instance(EntriesRepository::class, Mockery::mock(EntriesRepository::class));
+
+    Mcp::shouldReceive('getLocalServer')->once()->andReturn(function () {
+        throw new \TypeError('Transport could not be built');
+    });
+
+    $this->artisan('telescope-mcp:server')->assertExitCode(1);
+});
