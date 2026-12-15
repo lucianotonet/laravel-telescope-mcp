@@ -177,3 +177,47 @@ test('queries tool uses the requested limit when not filtering slow queries', fu
 
     expect($captured->limit)->toBe(25);
 });
+
+test('queries tool reads queries recorded before the given sequence', function () {
+    $repository = Mockery::mock(EntriesRepository::class);
+    $repository->shouldReceive('get')
+        ->with(EntryType::QUERY, Mockery::on(fn(EntryQueryOptions $options) => $options->beforeSequence === 50))
+        ->once()
+        ->andReturn(collect([
+            new EntryResult('query-49', 49, 'batch-49', 'query', null, ['sql' => 'select * from items_49', 'time' => '250.00', 'connection' => 'sqlite'], now(), []),
+        ]));
+
+    $tool = new QueriesTool();
+    $response = $tool->handle(new Request(['slow' => true, 'before' => 50]), $repository);
+
+    expect($response->content()->toArray()['text'] ?? '')->toContain('items_49');
+});
+
+test('queries tool gives the sequence to carry on from when a slow search reads a full window', function () {
+    $entries = collect(range(1000, 1))->map(fn(int $i) => new EntryResult("query-{$i}", $i, "batch-{$i}", 'query', null, ['sql' => "select * from items_{$i}", 'time' => '1.00', 'connection' => 'sqlite'], now(), []));
+
+    $repository = Mockery::mock(EntriesRepository::class);
+    $repository->shouldReceive('get')
+        ->with(EntryType::QUERY, Mockery::type(EntryQueryOptions::class))
+        ->once()
+        ->andReturn($entries);
+
+    $tool = new QueriesTool();
+    $response = $tool->handle(new Request(['slow' => true, 'limit' => 50]), $repository);
+
+    expect($response->content()->toArray()['text'] ?? '')->toContain('Searched 1000 queries')->toContain('Pass before: 1 to search further back');
+});
+
+test('queries tool refuses before with path or request_id rather than ignoring it', function () {
+    $repository = Mockery::mock(EntriesRepository::class);
+    $repository->shouldNotReceive('get');
+
+    $tool = new QueriesTool();
+
+    foreach ([['path' => '/api/users'], ['request_id' => 'batch-1']] as $lookup) {
+        $response = $tool->handle(new Request($lookup + ['before' => 50]), $repository);
+
+        expect($response->isError())->toBeTrue();
+        expect($response->content()->toArray()['text'] ?? '')->toContain("before can't be combined with " . array_key_first($lookup));
+    }
+});
