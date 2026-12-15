@@ -46,6 +46,10 @@ class RedisTool extends Tool
 
     protected function listRedisOperations(Request $request, EntriesRepository $repository): Response
     {
+        if ($refused = $this->refuseNegativeLimit($request)) {
+            return $refused;
+        }
+
         $limit = min($request->integer('limit', 50), 100);
         $command = (string) $request->get('command');
 

@@ -221,3 +221,14 @@ test('batches tool reads batches recorded before the given sequence', function (
 
     expect($text)->toContain('batch-49');
 });
+
+test('batches tool refuses a negative limit rather than dropping matches from the end', function () {
+    $repository = Mockery::mock(EntriesRepository::class);
+    $repository->shouldNotReceive('get');
+
+    $tool = new BatchesTool();
+    $response = $tool->handle(new Request(['name' => 'Import', 'limit' => -5]), $repository);
+
+    expect($response->isError())->toBeTrue();
+    expect($response->content()->toArray()['text'] ?? '')->toContain('limit must be 0 or more');
+});

@@ -47,6 +47,10 @@ class GatesTool extends Tool
 
     protected function listGateChecks(Request $request, EntriesRepository $repository): Response
     {
+        if ($refused = $this->refuseNegativeLimit($request)) {
+            return $refused;
+        }
+
         $limit = min($request->integer('limit', 50), 100);
         $ability = (string) $request->get('ability');
         $result = (string) $request->get('result');

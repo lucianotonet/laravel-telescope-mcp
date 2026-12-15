@@ -62,6 +62,17 @@ trait PagingSupport
     }
 
     /**
+     * Refuse a negative `limit`, which array_slice() would read as "all but the
+     * last few matches" rather than a count.
+     */
+    protected function refuseNegativeLimit(Request $request): ?Response
+    {
+        return $request->integer('limit', 50) < 0
+            ? Response::error('Error: limit must be 0 or more.')
+            : null;
+    }
+
+    /**
      * Refuse `before` alongside a parameter that lists one request's entries,
      * which it doesn't page, rather than ignore it.
      */

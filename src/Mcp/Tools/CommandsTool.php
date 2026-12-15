@@ -47,6 +47,10 @@ class CommandsTool extends Tool
 
     protected function listCommands(Request $request, EntriesRepository $repository): Response
     {
+        if ($refused = $this->refuseNegativeLimit($request)) {
+            return $refused;
+        }
+
         $limit = min($request->integer('limit', 50), 100);
         $command = (string) $request->get('command');
         $status = (string) $request->get('status');

@@ -58,6 +58,10 @@ class ModelsTool extends Tool
 
     protected function listModelOperations(Request $request, EntriesRepository $repository): Response
     {
+        if ($refused = $this->refuseNegativeLimit($request)) {
+            return $refused;
+        }
+
         $limit = min($request->integer('limit', 50), 100);
         $action = (string) $request->get('action');
         $model = (string) $request->get('model');

@@ -55,6 +55,10 @@ class EventsTool extends Tool
 
     protected function listEvents(Request $request, EntriesRepository $repository): Response
     {
+        if ($refused = $this->refuseNegativeLimit($request)) {
+            return $refused;
+        }
+
         $limit = min($request->integer('limit', 50), 100);
         $name = (string) $request->get('name');
 

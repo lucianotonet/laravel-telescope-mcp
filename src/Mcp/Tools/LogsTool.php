@@ -57,6 +57,10 @@ class LogsTool extends Tool
 
     protected function listLogs(Request $request, EntriesRepository $repository): Response
     {
+        if ($refused = $this->refuseNegativeLimit($request)) {
+            return $refused;
+        }
+
         $limit = min($request->integer('limit', 50), 100);
         $levelFilter = $request->get('level');
         $messageFilter = $request->get('message');

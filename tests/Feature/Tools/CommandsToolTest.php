@@ -307,3 +307,14 @@ test('commands tool reads command executions recorded before the given sequence'
 
     expect($text)->toContain('command-49');
 });
+
+test('commands tool refuses a negative limit rather than dropping matches from the end', function () {
+    $repository = Mockery::mock(EntriesRepository::class);
+    $repository->shouldNotReceive('get');
+
+    $tool = new CommandsTool();
+    $response = $tool->handle(new Request(['status' => 'error', 'limit' => -1]), $repository);
+
+    expect($response->isError())->toBeTrue();
+    expect($response->content()->toArray()['text'] ?? '')->toContain('limit must be 0 or more');
+});

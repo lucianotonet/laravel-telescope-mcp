@@ -207,3 +207,16 @@ test('gates tool reads gate checks recorded before the given sequence', function
 
     expect($text)->toContain('gate-49');
 });
+
+test('gates tool still accepts a limit of 0', function () {
+    $repository = Mockery::mock(EntriesRepository::class);
+    $repository->shouldReceive('get')->once()->andReturn(collect([
+        new EntryResult('gate-1', 1, 'batch-1', 'gate', null, ['ability' => 'view-post', 'result' => 'allowed', 'arguments' => []], now(), []),
+    ]));
+
+    $tool = new GatesTool();
+    $response = $tool->handle(new Request(['result' => 'allowed', 'limit' => 0]), $repository);
+
+    expect($response->isError())->toBeFalse();
+    expect($response->content()->toArray()['text'] ?? '')->toContain('"total": 0');
+});

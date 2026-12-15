@@ -48,6 +48,10 @@ class HttpClientTool extends Tool
 
     protected function listRequests(Request $request, EntriesRepository $repository): Response
     {
+        if ($refused = $this->refuseNegativeLimit($request)) {
+            return $refused;
+        }
+
         $limit = min($request->integer('limit', 50), 100);
         $methodFilter = $request->get('method');
         $statusFilter = $request->get('status');

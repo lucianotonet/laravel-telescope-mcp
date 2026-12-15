@@ -51,6 +51,10 @@ class MailTool extends Tool
 
     protected function listMails(Request $request, EntriesRepository $repository): Response
     {
+        if ($refused = $this->refuseNegativeLimit($request)) {
+            return $refused;
+        }
+
         $limit = min($request->integer('limit', 50), 100);
         $to = (string) $request->get('to');
         $subject = (string) $request->get('subject');

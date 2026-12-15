@@ -353,3 +353,14 @@ test('http client tool carries on from the 50th match when all 100 requests read
 
     expect($text)->toContain('"total": 50')->toContain('Pass before: 151 to search further back');
 });
+
+test('http client tool refuses a negative limit rather than dropping matches from the end', function () {
+    $repository = Mockery::mock(EntriesRepository::class);
+    $repository->shouldNotReceive('get');
+
+    $tool = new HttpClientTool();
+    $response = $tool->handle(new Request(['url' => 'api.example.com', 'limit' => -2]), $repository);
+
+    expect($response->isError())->toBeTrue();
+    expect($response->content()->toArray()['text'] ?? '')->toContain('limit must be 0 or more');
+});
