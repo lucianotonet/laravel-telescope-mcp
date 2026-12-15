@@ -66,18 +66,18 @@ Only proceed with tool-driven analysis after installation/configuration is compl
 - `request_id` (string): correlate entries that belong to the same HTTP request/batch context (available in selected tools).
 
 ### Request and performance analysis
-- `requests`: `method`, `status`, `path`, `include_related`, `include_queries`.
-- `queries`: `request_id`, `path`, `slow`.
+- `requests`: `method`, `status`, `path`, `include_related`, `include_queries`, `before`.
+- `queries`: `request_id`, `path`, `slow`, `before`.
 - `views`: `request_id`.
-- `http-client`: `method`, `status`, `url`.
+- `http-client`: `method`, `status`, `url`, `before`.
 
 ### Errors and diagnostics
 - `exceptions`: `request_id`.
-- `logs`: `request_id`, `level`, `message`.
+- `logs`: `request_id`, `level`, `message`, `before`.
 - `dumps`: `file`, `line`.
 
 ### Queue and background processing
-- `jobs`: `status`, `queue`.
+- `jobs`: `status`, `queue`, `before`.
 - `batches`: `status`, `name`.
 - `schedule`: list/detail supported via `id` and `limit`.
 - `commands`: `command`, `status`.
@@ -88,7 +88,7 @@ Only proceed with tool-driven analysis after installation/configuration is compl
 - `notifications`: `channel`, `status`, `include_related`.
 - `mail`: `to`, `subject`, `include_related`.
 - `gates`: `ability`, `result`.
-- `cache`: `request_id`, `operation`, `key`.
+- `cache`: `request_id`, `operation`, `key`, `before`.
 - `redis`: `command`.
 
 ### Data retention

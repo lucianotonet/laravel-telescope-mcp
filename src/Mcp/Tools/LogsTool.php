@@ -8,8 +8,8 @@ use Laravel\Mcp\Response;
 use Laravel\Mcp\Server\Tool;
 use Laravel\Telescope\Contracts\EntriesRepository;
 use Laravel\Telescope\EntryType;
-use Laravel\Telescope\Storage\EntryQueryOptions;
 use LucianoTonet\TelescopeMcp\Mcp\Tools\Traits\BatchQuerySupport;
+use LucianoTonet\TelescopeMcp\Mcp\Tools\Traits\PagingSupport;
 use LucianoTonet\TelescopeMcp\Support\DateFormatter;
 
 /**
@@ -18,6 +18,7 @@ use LucianoTonet\TelescopeMcp\Support\DateFormatter;
 class LogsTool extends Tool
 {
     use BatchQuerySupport;
+    use PagingSupport;
 
     protected string $name = 'logs';
     protected string $title = 'Telescope Logs';
@@ -31,7 +32,8 @@ class LogsTool extends Tool
             }
 
             if ($requestId = $request->get('request_id')) {
-                return $this->listLogsForRequest($requestId, $request, $repository);
+                return $this->refuseBeforeWith($request, 'request_id')
+                    ?? $this->listLogsForRequest($requestId, $request, $repository);
             }
 
             return $this->listLogs($request, $repository);
@@ -47,41 +49,44 @@ class LogsTool extends Tool
             'request_id' => $schema->string()->description('Filter logs by the request ID they belong to (uses batch_id grouping)'),
             'limit' => $schema->integer()->default(50)->description('Maximum number of log entries to return'),
             'level' => $schema->string()->enum(['debug', 'info', 'notice', 'warning', 'error', 'critical', 'alert', 'emergency'])
-                ->description('Filter by log level'),
-            'message' => $schema->string()->description('Filter by log message content'),
+                ->description('Filter by log level, within 100 log entries at a time (see before)'),
+            'message' => $schema->string()->description('Filter by log message content, within 100 log entries at a time (see before)'),
+            'before' => $schema->integer()->description('Only log entries recorded before this sequence number, the cursor Telescope\'s dashboard uses to load older entries. A filtered search that reads 100 log entries gives the number to pass here to keep searching. Can\'t be combined with request_id'),
         ];
     }
 
     protected function listLogs(Request $request, EntriesRepository $repository): Response
     {
         $limit = min($request->integer('limit', 50), 100);
-        $options = new EntryQueryOptions();
-        $options->limit($limit);
-
-        // Note: Telescope doesn't tag logs by default, so we fetch all and filter manually
-        $entries = $repository->get(EntryType::LOG, $options);
-        if (empty($entries)) {
-            return Response::text("No log entries found.");
-        }
-
         $levelFilter = $request->get('level');
         $messageFilter = $request->get('message');
 
+        // Note: Telescope doesn't tag logs by default, so we read entries and filter manually
+        $filter = null;
+        if ($levelFilter || $messageFilter) {
+            $filter = function ($entry) use ($levelFilter, $messageFilter): bool {
+                $content = is_array($entry->content) ? $entry->content : [];
+
+                // Filter by level if specified
+                if ($levelFilter && strtolower((string) ($content['level'] ?? 'Unknown')) !== strtolower($levelFilter)) {
+                    return false;
+                }
+
+                // Filter by message content if specified (case-insensitive partial match)
+                return ! $messageFilter || stripos((string) ($content['message'] ?? 'No message'), $messageFilter) !== false;
+            };
+        }
+
+        $read = $this->readEntries($repository, EntryType::LOG, $request, $limit, $filter);
+        if ($read['empty']) {
+            return Response::text("No log entries found.");
+        }
+
         $logs = [];
-        foreach ($entries as $entry) {
+        foreach (array_slice($read['matches'], 0, $limit) as $entry) {
             $content = is_array($entry->content) ? $entry->content : [];
             $level = $content['level'] ?? 'Unknown';
             $message = $content['message'] ?? 'No message';
-
-            // Filter by level if specified
-            if ($levelFilter && strtolower($level) !== strtolower($levelFilter)) {
-                continue;
-            }
-
-            // Filter by message content if specified (case-insensitive partial match)
-            if ($messageFilter && stripos($message, $messageFilter) === false) {
-                continue;
-            }
 
             $createdAt = DateFormatter::format($entry->createdAt);
 
@@ -112,6 +117,7 @@ class LogsTool extends Tool
             );
         }
 
+        $table .= $this->carryOnNote($read, $limit, 'log entries');
         $table .= "\n\n--- JSON Data ---\n" . json_encode([
             'total' => count($logs),
             'logs' => $logs,

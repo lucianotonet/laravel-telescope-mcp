@@ -193,3 +193,74 @@ test('cache tool filters by operation and key without tags', function () {
     expect($text)->toContain('cache-hit');
     expect($text)->not->toContain('cache-miss');
 });
+
+test('cache tool reads cache operations recorded before the given sequence', function () {
+    $repository = Mockery::mock(EntriesRepository::class);
+    $repository->shouldReceive('get')
+        ->with(EntryType::CACHE, Mockery::on(fn(EntryQueryOptions $options) => $options->beforeSequence === 50))
+        ->once()
+        ->andReturn(collect([
+            new EntryResult('cache-49', 49, 'batch-49', 'cache', null, ['type' => 'hit', 'key' => "items:49", 'duration' => 0.1], now(), []),
+        ]));
+
+    $tool = new CacheTool();
+    $response = $tool->handle(new Request(['before' => 50]), $repository);
+
+    expect($response->content()->toArray()['text'] ?? '')->toContain('items:49');
+});
+
+test('cache tool gives the sequence to carry on from when a filter reads 100 cache operations', function () {
+    $entries = collect(range(100, 1))->map(fn(int $i) => new EntryResult("cache-{$i}", $i, "batch-{$i}", 'cache', null, ['type' => 'hit', 'key' => "items:{$i}", 'duration' => 0.1], now(), []));
+
+    $repository = Mockery::mock(EntriesRepository::class);
+    $repository->shouldReceive('get')
+        ->with(EntryType::CACHE, Mockery::type(EntryQueryOptions::class))
+        ->once()
+        ->andReturn($entries);
+
+    $tool = new CacheTool();
+    $response = $tool->handle(new Request(['operation' => 'miss']), $repository);
+
+    expect($response->content()->toArray()['text'] ?? '')->toContain('Searched 100 cache operations')->toContain('Pass before: 1 to search further back');
+});
+
+test('cache tool carries on from the last match shown when more match than the limit', function () {
+    $entries = collect(range(3, 1))->map(fn(int $i) => new EntryResult("cache-{$i}", $i, "batch-{$i}", 'cache', null, ['type' => 'miss', 'key' => "items:{$i}", 'duration' => 0.1], now(), []));
+
+    $repository = Mockery::mock(EntriesRepository::class);
+    $repository->shouldReceive('get')
+        ->with(EntryType::CACHE, Mockery::type(EntryQueryOptions::class))
+        ->once()
+        ->andReturn($entries);
+
+    $tool = new CacheTool();
+    $text = $tool->handle(new Request(['operation' => 'miss', 'limit' => 2]), $repository)->content()->toArray()['text'] ?? '';
+
+    expect($text)->toContain('Showing the first 2 matching cache operations')->toContain('Pass before: 2 to search further back');
+});
+
+test('cache tool refuses before with request_id rather than ignoring it', function () {
+    $repository = Mockery::mock(EntriesRepository::class);
+    $repository->shouldNotReceive('get');
+
+    $tool = new CacheTool();
+    $response = $tool->handle(new Request(['request_id' => 'batch-1', 'before' => 50]), $repository);
+
+    expect($response->isError())->toBeTrue();
+    expect($response->content()->toArray()['text'] ?? '')->toContain("before can't be combined with request_id");
+});
+
+test('cache tool carries on from the 50th match when all 100 cache operations read match the filter', function () {
+    $entries = collect(range(200, 101))->map(fn(int $i) => new EntryResult("cache-{$i}", $i, "batch-{$i}", 'cache', null, ['type' => 'hit', 'key' => "items:{$i}", 'duration' => 0.1], now(), []));
+
+    $repository = Mockery::mock(EntriesRepository::class);
+    $repository->shouldReceive('get')
+        ->with(EntryType::CACHE, Mockery::type(EntryQueryOptions::class))
+        ->once()
+        ->andReturn($entries);
+
+    $tool = new CacheTool();
+    $text = $tool->handle(new Request(['operation' => 'hit']), $repository)->content()->toArray()['text'] ?? '';
+
+    expect($text)->toContain('"total": 50')->toContain('Pass before: 151 to search further back');
+});

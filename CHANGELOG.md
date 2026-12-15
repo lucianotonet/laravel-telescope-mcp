@@ -7,6 +7,12 @@ All notable changes to `laravel-telescope-mcp` will be documented in this file.
 ### Changed
 - README: document that Telescope ≥ 5.29 requires Laravel 12+ (dependency floor bump in [laravel/telescope#1789](https://github.com/laravel/telescope/pull/1789)). Laravel 11 continues to work with Telescope ≤ 5.28 via Composer resolution; package constraints remain `laravel/framework: ^11|^12|^13` and `laravel/telescope: ^5.0`.
 
+## [1.3.0] - 2026-12-15
+
+### Added
+- New `before` parameter on `http-client`, `requests`, `jobs`, `cache`, `queries` and `logs` to page filtered searches past their read window, using Telescope's own cursor (the sequence number the dashboard sends for "Load older entries"). When a filtered search reads a full window, the result now says how far back it got and which `before` to pass next — including when more entries matched than `limit` displayed, so no match is ever skipped. The `queries` slow filter keeps its widened window (up to 1,000) and now reports a carry-on cursor for it too. `before` is rejected with an explicit error when combined with `path` or `request_id` lookups. Thanks @jdharding92 (#32).
+- `logs` filters now read 100 entries at a time instead of within `limit`, so a filter with a small `limit` no longer misses matches just below the window (#32).
+
 ## [1.2.0] - 2026-12-14
 
 ### Added

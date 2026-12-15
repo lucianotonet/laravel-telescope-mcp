@@ -311,6 +311,9 @@ Once connected, you can use the MCP tools directly in your AI assistant:
 
 # Check recent logs
 @laravel-telescope-mcp logs --level error --limit 5
+
+# Keep searching older client requests (filters read 100 at a time; the result gives the next before)
+@laravel-telescope-mcp http-client --url api.example.com --before 15846737
 ```
 
 ### Natural Language Queries
@@ -328,17 +331,17 @@ All 19 MCP tools are fully operational and provide structured responses with bot
 
 | Tool | Status | Description | Key Parameters |
 | ---- | ------ | ----------- | -------------- |
-| **Requests** | ✅ | Records incoming HTTP requests | `id`, `limit`, `method`, `status`, `path` |
+| **Requests** | ✅ | Records incoming HTTP requests | `id`, `limit`, `method`, `status`, `path`, `before` |
 | **Exceptions** | ✅ | Tracks application errors with stack traces | `id`, `limit` |
-| **Queries** | ✅ | Monitors database queries with performance metrics | `id`, `limit`, `slow` (boolean) |
-| **Logs** | ✅ | Records application logs with filtering | `id`, `limit`, `level`, `message` |
-| **HTTP Client** | ✅ | Monitors outgoing HTTP requests | `id`, `limit`, `method`, `status`, `url` |
+| **Queries** | ✅ | Monitors database queries with performance metrics | `id`, `limit`, `slow` (boolean), `before` |
+| **Logs** | ✅ | Records application logs with filtering | `id`, `limit`, `level`, `message`, `before` |
+| **HTTP Client** | ✅ | Monitors outgoing HTTP requests | `id`, `limit`, `method`, `status`, `url`, `before` |
 | **Mail** | ✅ | Monitors email operations | `id`, `limit`, `to`, `subject` |
 | **Notifications** | ✅ | Records notification dispatches | `id`, `limit`, `channel`, `status` |
-| **Jobs** | ✅ | Tracks queued job executions | `id`, `limit`, `status`, `queue` |
+| **Jobs** | ✅ | Tracks queued job executions | `id`, `limit`, `status`, `queue`, `before` |
 | **Events** | ✅ | Monitors event dispatches | `id`, `limit`, `name` |
 | **Models** | ✅ | Tracks Eloquent model operations | `id`, `limit`, `action`, `model` |
-| **Cache** | ✅ | Monitors cache operations | `id`, `limit`, `operation`, `key` |
+| **Cache** | ✅ | Monitors cache operations | `id`, `limit`, `operation`, `key`, `before` |
 | **Redis** | ✅ | Tracks Redis operations | `id`, `limit`, `command` |
 | **Schedule** | ✅ | Monitors scheduled task executions | `id`, `limit` |
 | **Views** | ✅ | Records view renders | `id`, `limit` |
