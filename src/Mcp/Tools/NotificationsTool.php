@@ -43,7 +43,7 @@ class NotificationsTool extends Tool
             'id' => $schema->string()->description('ID of specific notification'),
             'limit' => $schema->integer()->default(50)->description('Max notifications'),
             'channel' => $schema->string()->description('Filter by channel (mail, database, etc.), within 100 notifications at a time (see before)'),
-            'status' => $schema->string()->description('Filter by status (sent, failed), within 100 notifications at a time (see before)'),
+            'status' => $schema->string()->enum(['sent', 'failed'])->description('Filter by status. Telescope records only sent notifications, so sent matches every one and failed matches none'),
             'before' => $schema->integer()->description('Only notifications recorded before this sequence number, the cursor Telescope\'s dashboard uses to load older entries. A filtered search that reads 100 notifications gives the number to pass here to keep searching'),
             'include_related' => $schema->boolean()->default(true),
         ];
@@ -66,7 +66,8 @@ class NotificationsTool extends Tool
                     return false;
                 }
 
-                return $status === '' || strcasecmp((string) ($content['status'] ?? ''), $status) === 0;
+                // NotificationWatcher only records NotificationSent, so every entry was sent.
+                return $status === '' || strcasecmp($status, 'sent') === 0;
             };
         }
 

@@ -276,3 +276,20 @@ test('notifications tool reads notifications recorded before the given sequence'
 
     expect($text)->toContain('notification-49');
 });
+
+test('notifications tool treats every recorded notification as sent', function () {
+    $entries = collect([
+        new EntryResult('notification-1', 2, 'batch-1', 'notification', null, ['notification' => 'App\\Notifications\\Invoice', 'channel' => 'mail', 'notifiable' => 'App\\Models\\User:1', 'queued' => false], now(), []),
+        new EntryResult('notification-2', 1, 'batch-2', 'notification', null, ['notification' => 'App\\Notifications\\Invoice', 'channel' => 'database', 'notifiable' => 'App\\Models\\User:1', 'queued' => false], now(), []),
+    ]);
+
+    $repository = Mockery::mock(EntriesRepository::class);
+    $repository->shouldReceive('get')->twice()->andReturn($entries);
+
+    $tool = new NotificationsTool();
+    $sent = $tool->handle(new Request(['status' => 'sent']), $repository)->content()->toArray()['text'] ?? '';
+    $failed = $tool->handle(new Request(['status' => 'failed']), $repository)->content()->toArray()['text'] ?? '';
+
+    expect($sent)->toContain('notification-1')->toContain('notification-2');
+    expect($failed)->toContain('"total": 0');
+});
