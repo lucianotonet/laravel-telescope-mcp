@@ -8,8 +8,8 @@ use Laravel\Mcp\Response;
 use Laravel\Mcp\Server\Tool;
 use Laravel\Telescope\Contracts\EntriesRepository;
 use Laravel\Telescope\EntryType;
-use Laravel\Telescope\Storage\EntryQueryOptions;
 use LucianoTonet\TelescopeMcp\Mcp\Tools\Traits\BatchQuerySupport;
+use LucianoTonet\TelescopeMcp\Mcp\Tools\Traits\PagingSupport;
 use LucianoTonet\TelescopeMcp\Support\DateFormatter;
 
 /**
@@ -18,6 +18,7 @@ use LucianoTonet\TelescopeMcp\Support\DateFormatter;
 class MailTool extends Tool
 {
     use BatchQuerySupport;
+    use PagingSupport;
 
     protected string $name = 'mail';
     protected string $title = 'Telescope Mail';
@@ -41,8 +42,9 @@ class MailTool extends Tool
         return [
             'id' => $schema->string()->description('ID of specific email'),
             'limit' => $schema->integer()->default(50)->description('Max emails'),
-            'to' => $schema->string()->description('Filter by recipient'),
-            'subject' => $schema->string()->description('Filter by subject'),
+            'to' => $schema->string()->description('Filter by recipient email address (to, cc or bcc, exact)'),
+            'subject' => $schema->string()->description('Filter by subject (partial match), within 100 emails at a time (see before)'),
+            'before' => $schema->integer()->description('Only emails recorded before this sequence number, the cursor Telescope\'s dashboard uses to load older entries. A filtered search that reads 100 emails gives the number to pass here to keep searching'),
             'include_related' => $schema->boolean()->default(true),
         ];
     }
@@ -50,23 +52,27 @@ class MailTool extends Tool
     protected function listMails(Request $request, EntriesRepository $repository): Response
     {
         $limit = min($request->integer('limit', 50), 100);
-        $options = new EntryQueryOptions();
-        $options->limit($limit);
+        $to = (string) $request->get('to');
+        $subject = (string) $request->get('subject');
 
-        if ($to = $request->get('to')) {
-            $options->tag($to);
-        }
-        if ($subject = $request->get('subject')) {
-            $options->tag($subject);
+        // MailWatcher tags each email with its recipients' addresses, so `to`
+        // stays a tag. It never tags the subject, so that is matched on content.
+        $filter = null;
+        if ($subject !== '') {
+            $filter = function ($entry) use ($subject): bool {
+                $content = is_array($entry->content) ? $entry->content : [];
+
+                return stripos((string) ($content['subject'] ?? ''), $subject) !== false;
+            };
         }
 
-        $entries = $repository->get(EntryType::MAIL, $options);
-        if (empty($entries)) {
+        $read = $this->readEntries($repository, EntryType::MAIL, $request, $limit, $filter, 100, $to !== '' ? $to : null);
+        if ($read['empty']) {
             return Response::text("No emails found.");
         }
 
         $mails = [];
-        foreach ($entries as $entry) {
+        foreach (array_slice($read['matches'], 0, $limit) as $entry) {
             $content = is_array($entry->content) ? $entry->content : [];
 
             // Format recipients
@@ -106,6 +112,7 @@ class MailTool extends Tool
             );
         }
 
+        $table .= $this->carryOnNote($read, $limit, 'emails');
         $table .= "\n\n--- JSON Data ---\n" . json_encode(['total' => count($mails), 'emails' => $mails], JSON_PRETTY_PRINT);
         return Response::text($table);
     }
