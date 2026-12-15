@@ -9,6 +9,7 @@ use Laravel\Mcp\Server\Tool;
 use Laravel\Telescope\Contracts\EntriesRepository;
 use Laravel\Telescope\EntryType;
 use Laravel\Telescope\Storage\EntryQueryOptions;
+use LucianoTonet\TelescopeMcp\Mcp\Tools\Traits\PagingSupport;
 use LucianoTonet\TelescopeMcp\Support\DateFormatter;
 
 /**
@@ -16,6 +17,8 @@ use LucianoTonet\TelescopeMcp\Support\DateFormatter;
  */
 class HttpClientTool extends Tool
 {
+    use PagingSupport;
+
     protected string $name = 'http-client';
     protected string $title = 'Telescope HTTP Client';
     protected string $description = 'Lists and analyzes HTTP requests made by Laravel HTTP client.';
@@ -37,9 +40,10 @@ class HttpClientTool extends Tool
         return [
             'id' => $schema->string()->description('ID of specific HTTP client request'),
             'limit' => $schema->integer()->default(50)->description('Max requests'),
-            'method' => $schema->string()->description('Filter by HTTP method (GET, POST, etc), within the latest 100 requests'),
-            'status' => $schema->integer()->description('Filter by HTTP status code, within the latest 100 requests'),
-            'url' => $schema->string()->description('Filter by URL (partial match), within the latest 100 requests'),
+            'method' => $schema->string()->description('Filter by HTTP method (GET, POST, etc), within 100 requests at a time (see before)'),
+            'status' => $schema->integer()->description('Filter by HTTP status code, within 100 requests at a time (see before)'),
+            'url' => $schema->string()->description('Filter by URL (partial match), within 100 requests at a time (see before)'),
+            'before' => $schema->integer()->description('Only requests recorded before this sequence number, the cursor Telescope\'s dashboard uses to load older entries. A filtered search that reads 100 requests gives the number to pass here to keep searching'),
         ];
     }
 
@@ -53,6 +57,8 @@ class HttpClientTool extends Tool
         // Telescope tags client requests with the host only, so filter on the entry content instead.
         $options = new EntryQueryOptions();
         $options->limit(($methodFilter !== null || $statusFilter !== null || $urlFilter !== null) ? 100 : $limit);
+
+        $this->applyBefore($options, $request);
 
         $entries = $repository->get(EntryType::CLIENT_REQUEST, $options);
         if (empty($entries)) {
@@ -103,6 +109,8 @@ class HttpClientTool extends Tool
                 $req['created_at']
             );
         }
+
+        $table .= $this->carryOnNote($entries, 'requests', $methodFilter !== null || $statusFilter !== null || $urlFilter !== null);
 
         $table .= "\n\n--- JSON Data ---\n" . json_encode(['total' => count($requests), 'requests' => $requests], JSON_PRETTY_PRINT);
         return Response::text($table);
