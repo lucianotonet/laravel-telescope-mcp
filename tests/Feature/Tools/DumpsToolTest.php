@@ -145,3 +145,9 @@ test('dumps tool handles array dumps correctly', function () {
 
     expect($response->content()->toArray()['text'] ?? '')->toContain('Dump Entries');
 });
+
+test('dumps tool no longer offers file and line filters Telescope never records', function () {
+    $properties = array_keys((new DumpsTool())->schema(new \Illuminate\JsonSchema\JsonSchemaTypeFactory()));
+
+    expect($properties)->not->toContain('file')->not->toContain('line');
+});
