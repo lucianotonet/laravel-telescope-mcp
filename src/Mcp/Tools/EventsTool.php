@@ -8,8 +8,8 @@ use Laravel\Mcp\Response;
 use Laravel\Mcp\Server\Tool;
 use Laravel\Telescope\Contracts\EntriesRepository;
 use Laravel\Telescope\EntryType;
-use Laravel\Telescope\Storage\EntryQueryOptions;
 use LucianoTonet\TelescopeMcp\Mcp\Tools\Traits\BatchQuerySupport;
+use LucianoTonet\TelescopeMcp\Mcp\Tools\Traits\PagingSupport;
 use LucianoTonet\TelescopeMcp\Support\DateFormatter;
 
 /**
@@ -18,6 +18,7 @@ use LucianoTonet\TelescopeMcp\Support\DateFormatter;
 class EventsTool extends Tool
 {
     use BatchQuerySupport;
+    use PagingSupport;
 
     protected string $name = 'events';
     protected string $title = 'Telescope Events';
@@ -31,7 +32,8 @@ class EventsTool extends Tool
             }
 
             if ($requestId = $request->get('request_id')) {
-                return $this->listEventsForRequest($requestId, $request, $repository);
+                return $this->refuseBeforeWith($request, 'request_id')
+                    ?? $this->listEventsForRequest($requestId, $request, $repository);
             }
 
             return $this->listEvents($request, $repository);
@@ -46,27 +48,34 @@ class EventsTool extends Tool
             'id' => $schema->string()->description('ID of specific event'),
             'request_id' => $schema->string()->description('Filter events by request ID (uses batch_id grouping)'),
             'limit' => $schema->integer()->default(50)->description('Maximum number of events to return'),
-            'name' => $schema->string()->description('Filter by event name'),
+            'name' => $schema->string()->description('Filter by event name (partial match), within 100 events at a time (see before)'),
+            'before' => $schema->integer()->description('Only events recorded before this sequence number, the cursor Telescope\'s dashboard uses to load older entries. A filtered search that reads 100 events gives the number to pass here to keep searching. Can\'t be combined with request_id'),
         ];
     }
 
     protected function listEvents(Request $request, EntriesRepository $repository): Response
     {
         $limit = min($request->integer('limit', 50), 100);
-        $options = new EntryQueryOptions();
-        $options->limit($limit);
+        $name = (string) $request->get('name');
 
-        if ($name = $request->get('name')) {
-            $options->tag($name);
+        // EventWatcher tags entries with the models in the payload, not the
+        // event name, so filter on the entry content instead.
+        $filter = null;
+        if ($name !== '') {
+            $filter = function ($entry) use ($name): bool {
+                $content = is_array($entry->content) ? $entry->content : [];
+
+                return stripos((string) ($content['name'] ?? ''), $name) !== false;
+            };
         }
 
-        $entries = $repository->get(EntryType::EVENT, $options);
-        if (empty($entries)) {
+        $read = $this->readEntries($repository, EntryType::EVENT, $request, $limit, $filter);
+        if ($read['empty']) {
             return Response::text("No events found.");
         }
 
         $events = [];
-        foreach ($entries as $entry) {
+        foreach (array_slice($read['matches'], 0, $limit) as $entry) {
             $content = is_array($entry->content) ? $entry->content : [];
             $createdAt = DateFormatter::format($entry->createdAt);
 
@@ -97,6 +106,7 @@ class EventsTool extends Tool
             );
         }
 
+        $table .= $this->carryOnNote($read, $limit, 'events');
         $table .= "\n\n--- JSON Data ---\n" . json_encode([
             'total' => count($events),
             'events' => $events,
