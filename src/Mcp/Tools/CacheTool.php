@@ -8,7 +8,6 @@ use Laravel\Mcp\Response;
 use Laravel\Mcp\Server\Tool;
 use Laravel\Telescope\Contracts\EntriesRepository;
 use Laravel\Telescope\EntryType;
-use Laravel\Telescope\Storage\EntryQueryOptions;
 use LucianoTonet\TelescopeMcp\Mcp\Tools\Traits\BatchQuerySupport;
 use LucianoTonet\TelescopeMcp\Mcp\Tools\Traits\PagingSupport;
 use LucianoTonet\TelescopeMcp\Support\DateFormatter;
@@ -58,41 +57,36 @@ class CacheTool extends Tool
         $operationFilter = $request->get('operation');
         $keyFilter = $request->get('key');
 
-        $options = new EntryQueryOptions();
-        $options->limit(($operationFilter !== null || $keyFilter !== null) ? 100 : $limit);
-        $this->applyBefore($options, $request);
+        $filter = null;
+        if ($operationFilter !== null || $keyFilter !== null) {
+            $filter = function ($entry) use ($operationFilter, $keyFilter): bool {
+                $content = is_array($entry->content) ? $entry->content : [];
 
-        $entries = $repository->get(EntryType::CACHE, $options);
-        if (empty($entries)) {
+                if ($operationFilter !== null && strtolower((string) $operationFilter) !== strtolower((string) ($content['type'] ?? 'Unknown'))) {
+                    return false;
+                }
+
+                return $keyFilter === null || str_contains(strtolower((string) ($content['key'] ?? 'Unknown')), strtolower((string) $keyFilter));
+            };
+        }
+
+        $read = $this->readEntries($repository, EntryType::CACHE, $request, $limit, $filter);
+        if ($read['empty']) {
             return Response::text("No cache operations found.");
         }
 
         $operations = [];
-        foreach ($entries as $entry) {
+        foreach (array_slice($read['matches'], 0, $limit) as $entry) {
             $content = is_array($entry->content) ? $entry->content : [];
-            $createdAt = DateFormatter::format($entry->createdAt);
-
-            $operation = (string) ($content['type'] ?? 'Unknown');
-            $key = (string) ($content['key'] ?? 'Unknown');
-
-            if ($operationFilter !== null && strtolower((string) $operationFilter) !== strtolower($operation)) {
-                continue;
-            }
-
-            if ($keyFilter !== null && !str_contains(strtolower($key), strtolower((string) $keyFilter))) {
-                continue;
-            }
 
             $operations[] = [
                 'id' => $entry->id,
-                'operation' => $operation,
-                'key' => $key,
+                'operation' => (string) ($content['type'] ?? 'Unknown'),
+                'key' => (string) ($content['key'] ?? 'Unknown'),
                 'duration' => $content['duration'] ?? 0,
-                'created_at' => $createdAt,
+                'created_at' => DateFormatter::format($entry->createdAt),
             ];
         }
-
-        $operations = array_slice($operations, 0, $limit);
 
         $table = "Cache Operations:\n\n";
         $table .= sprintf(
@@ -121,7 +115,7 @@ class CacheTool extends Tool
             );
         }
 
-        $table .= $this->carryOnNote($entries, 'cache operations', $operationFilter !== null || $keyFilter !== null);
+        $table .= $this->carryOnNote($read, $limit, 'cache operations');
 
         $combinedText = $table . "\n\n--- JSON Data ---\n" . json_encode([
             'total' => count($operations),

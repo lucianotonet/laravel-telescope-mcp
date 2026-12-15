@@ -8,7 +8,6 @@ use Laravel\Mcp\Response;
 use Laravel\Mcp\Server\Tool;
 use Laravel\Telescope\Contracts\EntriesRepository;
 use Laravel\Telescope\EntryType;
-use Laravel\Telescope\Storage\EntryQueryOptions;
 use LucianoTonet\TelescopeMcp\Mcp\Tools\Traits\PagingSupport;
 use LucianoTonet\TelescopeMcp\Support\DateFormatter;
 
@@ -54,32 +53,32 @@ class HttpClientTool extends Tool
         $statusFilter = $request->get('status');
         $urlFilter = $request->get('url');
 
-        // Telescope tags client requests with the host only, so filter on the entry content instead.
-        $options = new EntryQueryOptions();
-        $options->limit(($methodFilter !== null || $statusFilter !== null || $urlFilter !== null) ? 100 : $limit);
+        $filter = null;
+        if ($methodFilter !== null || $statusFilter !== null || $urlFilter !== null) {
+            // Telescope tags client requests with the host only, so filter on the entry content instead.
+            $filter = function ($entry) use ($methodFilter, $statusFilter, $urlFilter): bool {
+                $content = is_array($entry->content) ? $entry->content : [];
 
-        $this->applyBefore($options, $request);
+                if ($methodFilter !== null && strtoupper((string) $methodFilter) !== strtoupper((string) ($content['method'] ?? ''))) {
+                    return false;
+                }
 
-        $entries = $repository->get(EntryType::CLIENT_REQUEST, $options);
-        if (empty($entries)) {
+                if ($statusFilter !== null && (int) $statusFilter !== (int) ($content['response_status'] ?? 0)) {
+                    return false;
+                }
+
+                return $urlFilter === null || stripos((string) ($content['uri'] ?? ''), (string) $urlFilter) !== false;
+            };
+        }
+
+        $read = $this->readEntries($repository, EntryType::CLIENT_REQUEST, $request, $limit, $filter);
+        if ($read['empty']) {
             return Response::text("No HTTP client requests found.");
         }
 
         $requests = [];
-        foreach ($entries as $entry) {
+        foreach (array_slice($read['matches'], 0, $limit) as $entry) {
             $content = is_array($entry->content) ? $entry->content : [];
-
-            if ($methodFilter !== null && strtoupper((string) $methodFilter) !== strtoupper((string) ($content['method'] ?? ''))) {
-                continue;
-            }
-
-            if ($statusFilter !== null && (int) $statusFilter !== (int) ($content['response_status'] ?? 0)) {
-                continue;
-            }
-
-            if ($urlFilter !== null && stripos((string) ($content['uri'] ?? ''), (string) $urlFilter) === false) {
-                continue;
-            }
 
             $requests[] = [
                 'id' => $entry->id,
@@ -90,8 +89,6 @@ class HttpClientTool extends Tool
                 'created_at' => DateFormatter::format($entry->createdAt),
             ];
         }
-
-        $requests = array_slice($requests, 0, $limit);
 
         $table = "HTTP Client Requests:\n\n";
         $table .= sprintf("%-5s %-6s %-50s %-7s %-8s %-20s\n", "ID", "Method", "URL", "Status", "Time(s)", "Created At");
@@ -110,7 +107,7 @@ class HttpClientTool extends Tool
             );
         }
 
-        $table .= $this->carryOnNote($entries, 'requests', $methodFilter !== null || $statusFilter !== null || $urlFilter !== null);
+        $table .= $this->carryOnNote($read, $limit, 'requests');
 
         $table .= "\n\n--- JSON Data ---\n" . json_encode(['total' => count($requests), 'requests' => $requests], JSON_PRETTY_PRINT);
         return Response::text($table);

@@ -3,45 +3,81 @@
 namespace LucianoTonet\TelescopeMcp\Mcp\Tools\Traits;
 
 use Laravel\Mcp\Request;
+use Laravel\Telescope\Contracts\EntriesRepository;
 use Laravel\Telescope\Storage\EntryQueryOptions;
 use LucianoTonet\TelescopeMcp\Support\DateFormatter;
 
 /**
- * Trait for list tools that filter a window of the latest 100 entries.
+ * Trait for list tools that filter entries in memory.
  *
- * Adds Telescope's own `before` cursor, the sequence number the dashboard
- * sends for "Load older entries", so a filtered search can page back.
+ * A filtered list reads one window of entries per call and takes Telescope's own
+ * `before` cursor (the sequence number the dashboard sends for "Load older
+ * entries") to carry on from where the last call stopped.
  */
 trait PagingSupport
 {
     /**
-     * Read only entries recorded before the `before` sequence number, if given.
+     * Read one window of entries, newest first, keeping those $filter accepts.
      *
-     * Telescope treats a cursor of 0 as no cursor, so anything below 1 becomes 1
-     * and reads nothing, rather than the latest entries.
+     * Without a filter the window is `limit`. `empty` mirrors the tools'
+     * empty($entries) check.
+     *
+     * @param  (callable(object): bool)|null  $filter
+     * @return array{matches: array<int, object>, read: int, last: object|null, full: bool, filtered: bool, empty: bool}
      */
-    protected function applyBefore(EntryQueryOptions $options, Request $request): void
-    {
+    protected function readEntries(
+        EntriesRepository $repository,
+        string $type,
+        Request $request,
+        int $limit,
+        ?callable $filter,
+        int $window = 100
+    ): array {
+        $take = $filter === null ? $limit : $window;
+        $options = (new EntryQueryOptions())->limit($take);
+
+        // Telescope treats a cursor of 0 as no cursor, so anything below 1 reads nothing.
         if ($request->get('before') !== null) {
             $options->beforeSequence(max(1, $request->integer('before')));
         }
+
+        $results = $repository->get($type, $options);
+        $entries = collect($results);
+
+        return [
+            'matches' => $filter === null ? $entries->values()->all() : $entries->filter($filter)->values()->all(),
+            'read' => $entries->count(),
+            'last' => $entries->last(),
+            'full' => $entries->count() >= $take,
+            'filtered' => $filter !== null,
+            'empty' => empty($results),
+        ];
     }
 
     /**
-     * Say where a filtered search can carry on from when it read a full window of 100.
+     * Say where to carry on from when there may be more to see: the last match
+     * shown when there were more than `limit`, or else the last entry read when
+     * a filter read a full window.
      *
-     * @param  iterable<object>  $entries  The entries the search read, newest first
+     * @param  array{matches: array<int, object>, read: int, last: object|null, full: bool, filtered: bool}  $read
      */
-    protected function carryOnNote(iterable $entries, string $noun, bool $filtered): string
+    protected function carryOnNote(array $read, int $limit, string $noun): string
     {
-        $entries = collect($entries);
-        $oldest = $entries->last();
-
-        if (! $filtered || $entries->count() < 100 || ($oldest->sequence ?? null) === null) {
+        if ($limit > 0 && count($read['matches']) > $limit) {
+            $from = $read['matches'][$limit - 1];
+            $note = "Showing the first {$limit} matching {$noun}";
+        } elseif ($read['filtered'] && $read['full'] && $read['last'] !== null) {
+            $from = $read['last'];
+            $note = "Searched {$read['read']} {$noun}";
+        } else {
             return '';
         }
 
-        return "\nSearched 100 {$noun}, back to " . DateFormatter::format($oldest->createdAt)
-            . ". Pass before: {$oldest->sequence} to search further back.\n";
+        if (($from->sequence ?? null) === null) {
+            return '';
+        }
+
+        return "\n{$note}, back to " . DateFormatter::format($from->createdAt)
+            . ". Pass before: {$from->sequence} to search further back.\n";
     }
 }

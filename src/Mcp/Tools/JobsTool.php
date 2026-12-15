@@ -8,7 +8,6 @@ use Laravel\Mcp\Response;
 use Laravel\Mcp\Server\Tool;
 use Laravel\Telescope\Contracts\EntriesRepository;
 use Laravel\Telescope\EntryType;
-use Laravel\Telescope\Storage\EntryQueryOptions;
 use LucianoTonet\TelescopeMcp\Mcp\Tools\Traits\PagingSupport;
 use LucianoTonet\TelescopeMcp\Support\DateFormatter;
 
@@ -52,40 +51,37 @@ class JobsTool extends Tool
         $statusFilter = $request->get('status');
         $queueFilter = $request->get('queue');
 
-        $options = new EntryQueryOptions();
-        $options->limit(($statusFilter !== null || $queueFilter !== null) ? 100 : $limit);
-        $this->applyBefore($options, $request);
+        $filter = null;
+        if ($statusFilter !== null || $queueFilter !== null) {
+            $filter = function ($entry) use ($statusFilter, $queueFilter): bool {
+                $content = is_array($entry->content) ? $entry->content : [];
 
-        $entries = $repository->get(EntryType::JOB, $options);
-        if (empty($entries)) {
+                if ($statusFilter !== null && strtolower((string) $statusFilter) !== strtolower((string) ($content['status'] ?? 'Unknown'))) {
+                    return false;
+                }
+
+                return $queueFilter === null || strtolower((string) $queueFilter) === strtolower((string) ($content['queue'] ?? 'default'));
+            };
+        }
+
+        $read = $this->readEntries($repository, EntryType::JOB, $request, $limit, $filter);
+        if ($read['empty']) {
             return Response::text("No jobs found.");
         }
 
         $jobs = [];
-        foreach ($entries as $entry) {
+        foreach (array_slice($read['matches'], 0, $limit) as $entry) {
             $content = is_array($entry->content) ? $entry->content : [];
-            $status = (string) ($content['status'] ?? 'Unknown');
-            $queue = (string) ($content['queue'] ?? 'default');
-
-            if ($statusFilter !== null && strtolower((string) $statusFilter) !== strtolower($status)) {
-                continue;
-            }
-
-            if ($queueFilter !== null && strtolower((string) $queueFilter) !== strtolower($queue)) {
-                continue;
-            }
 
             $jobs[] = [
                 'id' => $entry->id,
                 'name' => $content['name'] ?? 'Unknown',
-                'status' => $status,
-                'queue' => $queue,
+                'status' => (string) ($content['status'] ?? 'Unknown'),
+                'queue' => (string) ($content['queue'] ?? 'default'),
                 'attempts' => $content['attempts'] ?? 0,
                 'created_at' => DateFormatter::format($entry->createdAt),
             ];
         }
-
-        $jobs = array_slice($jobs, 0, $limit);
 
         $table = "Jobs:\n\n";
         $table .= sprintf("%-5s %-40s %-10s %-15s %-8s %-20s\n", "ID", "Name", "Status", "Queue", "Attempts", "Created At");
@@ -104,7 +100,7 @@ class JobsTool extends Tool
             );
         }
 
-        $table .= $this->carryOnNote($entries, 'jobs', $statusFilter !== null || $queueFilter !== null);
+        $table .= $this->carryOnNote($read, $limit, 'jobs');
         $table .= "\n\n--- JSON Data ---\n" . json_encode(['total' => count($jobs), 'jobs' => $jobs], JSON_PRETTY_PRINT);
         return Response::text($table);
     }

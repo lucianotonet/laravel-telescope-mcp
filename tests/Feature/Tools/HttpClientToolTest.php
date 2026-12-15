@@ -323,3 +323,18 @@ test('http client tool reads nothing for before 0 rather than the latest request
 
     expect($response->content()->toArray()['text'] ?? '')->toContain('"total": 0');
 });
+
+test('http client tool carries on from the last match shown when more match than the limit', function () {
+    $entries = collect(range(3, 1))->map(fn(int $i) => new EntryResult("client_request-{$i}", $i, "batch-{$i}", 'client_request', null, ['method' => 'GET', 'uri' => "https://api.example.com/items/{$i}", 'response_status' => 200], now(), []));
+
+    $repository = Mockery::mock(EntriesRepository::class);
+    $repository->shouldReceive('get')
+        ->with(EntryType::CLIENT_REQUEST, Mockery::type(EntryQueryOptions::class))
+        ->once()
+        ->andReturn($entries);
+
+    $tool = new HttpClientTool();
+    $text = $tool->handle(new Request(['status' => 200, 'limit' => 2]), $repository)->content()->toArray()['text'] ?? '';
+
+    expect($text)->toContain('Showing the first 2 matching requests')->toContain('Pass before: 2 to search further back');
+});

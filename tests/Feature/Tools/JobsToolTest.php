@@ -148,3 +148,18 @@ test('jobs tool gives the sequence to carry on from when a filter reads 100 jobs
 
     expect($response->content()->toArray()['text'] ?? '')->toContain('Searched 100 jobs')->toContain('Pass before: 1 to search further back');
 });
+
+test('jobs tool carries on from the last match shown when more match than the limit', function () {
+    $entries = collect(range(3, 1))->map(fn(int $i) => new EntryResult("job-{$i}", $i, "batch-{$i}", 'job', null, ['name' => "App\\Jobs\\SyncItem{$i}", 'status' => 'failed', 'queue' => 'default', 'attempts' => 1], now(), []));
+
+    $repository = Mockery::mock(EntriesRepository::class);
+    $repository->shouldReceive('get')
+        ->with(EntryType::JOB, Mockery::type(EntryQueryOptions::class))
+        ->once()
+        ->andReturn($entries);
+
+    $tool = new JobsTool();
+    $text = $tool->handle(new Request(['status' => 'failed', 'limit' => 2]), $repository)->content()->toArray()['text'] ?? '';
+
+    expect($text)->toContain('Showing the first 2 matching jobs')->toContain('Pass before: 2 to search further back');
+});

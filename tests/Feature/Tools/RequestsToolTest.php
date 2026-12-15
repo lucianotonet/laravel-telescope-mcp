@@ -200,3 +200,18 @@ test('requests tool gives the sequence to carry on from when a filter reads 100 
 
     expect($response->content()->toArray()['text'] ?? '')->toContain('Searched 100 requests')->toContain('Pass before: 1 to search further back');
 });
+
+test('requests tool carries on from the last match shown when more match than the limit', function () {
+    $entries = collect(range(3, 1))->map(fn(int $i) => new EntryResult("request-{$i}", $i, "batch-{$i}", 'request', null, ['method' => 'GET', 'uri' => "/items/{$i}", 'response_status' => 200, 'duration' => 5], now(), []));
+
+    $repository = Mockery::mock(EntriesRepository::class);
+    $repository->shouldReceive('get')
+        ->with(EntryType::REQUEST, Mockery::type(EntryQueryOptions::class))
+        ->once()
+        ->andReturn($entries);
+
+    $tool = new RequestsTool();
+    $text = $tool->handle(new Request(['status' => 200, 'limit' => 2]), $repository)->content()->toArray()['text'] ?? '';
+
+    expect($text)->toContain('Showing the first 2 matching requests')->toContain('Pass before: 2 to search further back');
+});
