@@ -8,7 +8,7 @@ use Laravel\Mcp\Response;
 use Laravel\Mcp\Server\Tool;
 use Laravel\Telescope\Contracts\EntriesRepository;
 use Laravel\Telescope\EntryType;
-use Laravel\Telescope\Storage\EntryQueryOptions;
+use LucianoTonet\TelescopeMcp\Mcp\Tools\Traits\PagingSupport;
 use LucianoTonet\TelescopeMcp\Support\DateFormatter;
 
 /**
@@ -16,6 +16,7 @@ use LucianoTonet\TelescopeMcp\Support\DateFormatter;
  */
 class BatchesTool extends Tool
 {
+    use PagingSupport;
     protected string $name = 'batches';
     protected string $title = 'Telescope Batches';
     protected string $description = 'Lists and analyzes batch operations recorded by Telescope.';
@@ -37,37 +38,46 @@ class BatchesTool extends Tool
         return [
             'id' => $schema->string()->description('ID of specific batch operation'),
             'limit' => $schema->integer()->default(50)->description('Maximum number of batch operations to return'),
-            'status' => $schema->string()->enum(['pending', 'processing', 'finished', 'failed'])->description('Filter by batch status'),
-            'name' => $schema->string()->description('Filter by batch name'),
+            'status' => $schema->string()->enum(['pending', 'processing', 'finished', 'failed'])->description('Filter by batch status, within 100 batches at a time (see before)'),
+            'name' => $schema->string()->description('Filter by batch name (partial match), within 100 batches at a time (see before)'),
+            'before' => $schema->integer()->description('Only batches recorded before this sequence number, the cursor Telescope\'s dashboard uses to load older entries. A filtered search that reads 100 batches gives the number to pass here to keep searching'),
         ];
     }
 
     protected function listBatches(Request $request, EntriesRepository $repository): Response
     {
         $limit = min($request->integer('limit', 50), 100);
-        $options = new EntryQueryOptions();
-        $options->limit($limit);
+        $statusFilter = $request->get('status');
+        $nameFilter = $request->get('name');
 
-        if ($status = $request->get('status')) {
-            $options->tag('status:' . $status);
+        $filter = null;
+        if ($statusFilter !== null || $nameFilter !== null) {
+            // BatchWatcher records no tags and Batch::toArray() has no status key,
+            // so filter on entry content and derive status when absent.
+            $filter = function ($entry) use ($statusFilter, $nameFilter): bool {
+                $content = is_array($entry->content) ? $entry->content : [];
+                $status = $this->batchStatus($content);
+
+                if ($statusFilter !== null && strtolower((string) $statusFilter) !== strtolower((string) $status)) {
+                    return false;
+                }
+
+                return $nameFilter === null || stripos((string) ($content['name'] ?? ''), (string) $nameFilter) !== false;
+            };
         }
-        if ($name = $request->get('name')) {
-            $options->tag('name:' . $name);
-        }
 
-        $entries = $repository->get(EntryType::BATCH, $options);
-
-        if (empty($entries)) {
+        $read = $this->readEntries($repository, EntryType::BATCH, $request, $limit, $filter);
+        if ($read['empty']) {
             return Response::text("No batch operations found.");
         }
 
         $batches = [];
-        foreach ($entries as $entry) {
+        foreach (array_slice($read['matches'], 0, $limit) as $entry) {
             $content = is_array($entry->content) ? $entry->content : [];
             $createdAt = DateFormatter::format($entry->createdAt);
 
             $name = $content['name'] ?? 'Unknown';
-            $status = $content['status'] ?? 'Unknown';
+            $status = $this->batchStatus($content);
             $totalJobs = $content['totalJobs'] ?? 0;
             $pendingJobs = $content['pendingJobs'] ?? 0;
             $failedJobs = $content['failedJobs'] ?? 0;
@@ -131,7 +141,34 @@ class BatchesTool extends Tool
             );
         }
 
+        $table .= $this->carryOnNote($read, $limit, 'batches');
+
         return Response::text($table);
+    }
+
+    /**
+     * Effective batch status. Telescope's Batch::toArray() has no status key,
+     * so derive it from the timestamps and counters when absent.
+     */
+    protected function batchStatus(array $content): string
+    {
+        if (isset($content['status'])) {
+            return (string) $content['status'];
+        }
+
+        if (($content['failedJobs'] ?? 0) > 0) {
+            return 'failed';
+        }
+
+        if (!empty($content['cancelledAt'])) {
+            return 'cancelled';
+        }
+
+        if (!empty($content['finishedAt'])) {
+            return 'finished';
+        }
+
+        return 'processing';
     }
 
     protected function getBatchDetails(string $id, EntriesRepository $repository): Response

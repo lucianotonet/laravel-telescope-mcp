@@ -137,3 +137,64 @@ test('batches tool filters by status', function () {
 
     expect($response->content()->toArray()['text'] ?? '')->toContain('Failed Batch');
 });
+
+test('batches tool reads batches recorded before the given sequence', function () {
+    $repository = Mockery::mock(EntriesRepository::class);
+    $repository->shouldReceive('get')
+        ->with(EntryType::BATCH, Mockery::on(fn(EntryQueryOptions $options) => $options->beforeSequence === 50))
+        ->once()
+        ->andReturn(collect([
+            new EntryResult('batch-49', 49, 'batch-49', 'batch', null, ['name' => 'OlderBatch', 'totalJobs' => 1], now(), []),
+        ]));
+
+    $tool = new BatchesTool();
+    $response = $tool->handle(new Request(['before' => 50]), $repository);
+
+    expect($response->content()->toArray()['text'] ?? '')->toContain('OlderBatch');
+});
+
+test('batches tool gives the sequence to carry on from when a filter reads 100 batches', function () {
+    $entries = collect(range(100, 1))->map(fn(int $i) => new EntryResult("batch-{$i}", $i, "batch-{$i}", 'batch', null, ['name' => "Batch{$i}", 'totalJobs' => 1], now(), []));
+
+    $repository = Mockery::mock(EntriesRepository::class);
+    $repository->shouldReceive('get')
+        ->with(EntryType::BATCH, Mockery::type(EntryQueryOptions::class))
+        ->once()
+        ->andReturn($entries);
+
+    $tool = new BatchesTool();
+    $response = $tool->handle(new Request(['name' => 'nothing-matches']), $repository);
+
+    expect($response->content()->toArray()['text'] ?? '')->toContain('Searched 100 batches')->toContain('Pass before: 1 to search further back');
+});
+
+test('batches tool carries on from the 50th match when all 100 batches read match the filter', function () {
+    $entries = collect(range(200, 101))->map(fn(int $i) => new EntryResult("batch-{$i}", $i, "batch-{$i}", 'batch', null, ['name' => "Batch{$i}", 'totalJobs' => 1], now(), []));
+
+    $repository = Mockery::mock(EntriesRepository::class);
+    $repository->shouldReceive('get')
+        ->with(EntryType::BATCH, Mockery::type(EntryQueryOptions::class))
+        ->once()
+        ->andReturn($entries);
+
+    $tool = new BatchesTool();
+    $text = $tool->handle(new Request(['name' => 'Batch']), $repository)->content()->toArray()['text'] ?? '';
+
+    expect($text)->toContain('Showing the first 50 matching batches')->toContain('Pass before: 151 to search further back');
+});
+
+test('batches tool derives status from counters and timestamps for real entries', function () {
+    $failed = new EntryResult('batch-1', 1, 'batch-1', 'batch', null, ['name' => 'FailedBatch', 'failedJobs' => 2, 'totalJobs' => 2], now(), []);
+    $finished = new EntryResult('batch-2', 2, 'batch-2', 'batch', null, ['name' => 'FinishedBatch', 'finishedAt' => now()->toIso8601String(), 'totalJobs' => 2], now(), []);
+
+    $repository = Mockery::mock(EntriesRepository::class);
+    $repository->shouldReceive('get')
+        ->with(EntryType::BATCH, Mockery::type(EntryQueryOptions::class))
+        ->once()
+        ->andReturn(collect([$failed, $finished]));
+
+    $tool = new BatchesTool();
+    $text = $tool->handle(new Request(['status' => 'failed']), $repository)->content()->toArray()['text'] ?? '';
+
+    expect($text)->toContain('FailedBatch')->not->toContain('FinishedBatch');
+});

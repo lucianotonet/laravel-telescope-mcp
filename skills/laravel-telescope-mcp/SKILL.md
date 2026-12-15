@@ -74,22 +74,22 @@ Only proceed with tool-driven analysis after installation/configuration is compl
 ### Errors and diagnostics
 - `exceptions`: `request_id`.
 - `logs`: `request_id`, `level`, `message`, `before`.
-- `dumps`: `file`, `line`.
+- `dumps`: list/detail via `id` and `limit` only (Telescope records no file/line data for dumps).
 
 ### Queue and background processing
 - `jobs`: `status`, `queue`, `before`.
-- `batches`: `status`, `name`.
+- `batches`: `status`, `name`, `before`.
 - `schedule`: list/detail supported via `id` and `limit`.
-- `commands`: `command`, `status`.
+- `commands`: `command`, `status`, `before`.
 
 ### Domain and state changes
-- `models`: `request_id`, `action`, `model`, `include_related`.
-- `events`: `request_id`, `name`.
-- `notifications`: `channel`, `status`, `include_related`.
-- `mail`: `to`, `subject`, `include_related`.
-- `gates`: `ability`, `result`.
+- `models`: `request_id`, `action`, `model`, `include_related`, `before`.
+- `events`: `request_id`, `name`, `before`.
+- `notifications`: `channel`, `include_related`, `before`.
+- `mail`: `to`, `subject`, `include_related`, `before`.
+- `gates`: `ability`, `result`, `before`.
 - `cache`: `request_id`, `operation`, `key`, `before`.
-- `redis`: `command`.
+- `redis`: `command`, `before`.
 
 ### Data retention
 - `prune`: `hours` (default 24) to delete entries older than the window.

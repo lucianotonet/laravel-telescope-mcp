@@ -162,3 +162,59 @@ test('events tool lists events for request when request_id is provided', functio
     expect($response)->toBeInstanceOf(Response::class);
     expect($response->content()->toArray()['text'] ?? '')->toContain('No events found for request');
 });
+
+test('events tool reads events recorded before the given sequence', function () {
+    $repository = Mockery::mock(EntriesRepository::class);
+    $repository->shouldReceive('get')
+        ->with(EntryType::EVENT, Mockery::on(fn(EntryQueryOptions $options) => $options->beforeSequence === 50))
+        ->once()
+        ->andReturn(collect([
+            new EntryResult('event-49', 49, 'batch-49', 'event', null, ['name' => 'App\Events\OldEvent', 'listeners' => []], now(), []),
+        ]));
+
+    $tool = new EventsTool();
+    $response = $tool->handle(new Request(['before' => 50]), $repository);
+
+    expect($response->content()->toArray()['text'] ?? '')->toContain('OldEvent');
+});
+
+test('events tool gives the sequence to carry on from when a filter reads 100 events', function () {
+    $entries = collect(range(100, 1))->map(fn(int $i) => new EntryResult("event-{$i}", $i, "batch-{$i}", 'event', null, ['name' => 'App\Events\OrderShipped', 'listeners' => []], now(), []));
+
+    $repository = Mockery::mock(EntriesRepository::class);
+    $repository->shouldReceive('get')
+        ->with(EntryType::EVENT, Mockery::type(EntryQueryOptions::class))
+        ->once()
+        ->andReturn($entries);
+
+    $tool = new EventsTool();
+    $response = $tool->handle(new Request(['name' => 'nothing-matches']), $repository);
+
+    expect($response->content()->toArray()['text'] ?? '')->toContain('Searched 100 events')->toContain('Pass before: 1 to search further back');
+});
+
+test('events tool name filter matches the class name case-insensitively without tags', function () {
+    $entry = new EntryResult('event-1', 1, 'batch-1', 'event', null, ['name' => 'App\Events\OrderShipped', 'listeners' => []], now(), []);
+
+    $repository = Mockery::mock(EntriesRepository::class);
+    $repository->shouldReceive('get')
+        ->with(EntryType::EVENT, Mockery::type(EntryQueryOptions::class))
+        ->once()
+        ->andReturn(collect([$entry]));
+
+    $tool = new EventsTool();
+    $response = $tool->handle(new Request(['name' => 'ordershipped']), $repository);
+
+    expect($response->content()->toArray()['text'] ?? '')->toContain('event-1');
+});
+
+test('events tool refuses before with request_id rather than ignoring it', function () {
+    $repository = Mockery::mock(EntriesRepository::class);
+    $repository->shouldNotReceive('get');
+
+    $tool = new EventsTool();
+    $response = $tool->handle(new Request(['request_id' => 'batch-1', 'before' => 50]), $repository);
+
+    expect($response->isError())->toBeTrue();
+    expect($response->content()->toArray()['text'] ?? '')->toContain("before can't be combined with request_id");
+});

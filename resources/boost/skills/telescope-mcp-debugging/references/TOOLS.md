@@ -93,8 +93,9 @@ Lists and analyzes job batch operations recorded by Telescope.
 |-----------|------|---------|-------------|
 | `id` | string | — | ID of specific batch operation |
 | `limit` | integer | 50 | Maximum number of batch operations to return |
-| `status` | string | — | Filter by batch status. Enum: `pending`, `processing`, `finished`, `failed` |
-| `name` | string | — | Filter by batch name |
+| `status` | string | — | Filter by batch status. Enum: `pending`, `processing`, `finished`, `failed` (derived from counters/timestamps when the entry has no status). Reads 100 batches at a time |
+| `name` | string | — | Filter by batch name (partial match). Reads 100 batches at a time |
+| `before` | integer | — | Only batches recorded before this sequence number, the cursor Telescope's dashboard uses to load older entries. A filtered search that reads 100 batches gives the number to pass here to keep searching |
 
 **When to use:** Monitoring batch job progress, investigating batch failures.
 
@@ -131,8 +132,9 @@ Lists and analyzes Artisan command executions recorded by Telescope.
 |-----------|------|---------|-------------|
 | `id` | string | — | ID of specific command execution |
 | `limit` | integer | 50 | Maximum number of command executions to return |
-| `command` | string | — | Filter by command name |
-| `status` | string | — | Filter by execution status. Enum: `success`, `error` |
+| `command` | string | — | Filter by command name (partial match). Reads 100 command executions at a time |
+| `status` | string | — | Filter by execution status. Enum: `success`, `error`. Reads 100 command executions at a time |
+| `before` | integer | — | Only command executions recorded before this sequence number, the cursor Telescope's dashboard uses to load older entries. A filtered search that reads 100 command executions gives the number to pass here to keep searching |
 
 **When to use:** Checking if scheduled commands ran, debugging command failures.
 
@@ -148,8 +150,8 @@ Lists and analyzes dump entries (dd/dump calls) recorded by Telescope.
 |-----------|------|---------|-------------|
 | `id` | string | — | ID of specific dump entry |
 | `limit` | integer | 50 | Maximum number of dump entries to return |
-| `file` | string | — | Filter by source file path |
-| `line` | integer | — | Filter by source line number |
+
+Telescope records dumps with no file/line data and no tags, so the previous `file` and `line` filters (which could never match anything) were removed. Filter by `id` instead.
 
 **When to use:** Finding dump/dd output in the application, locating debug statements.
 
@@ -166,7 +168,8 @@ Lists and analyzes application events recorded by Telescope.
 | `id` | string | — | ID of specific event |
 | `request_id` | string | — | Filter events by request ID (uses batch_id grouping) |
 | `limit` | integer | 50 | Maximum number of events to return |
-| `name` | string | — | Filter by event name |
+| `name` | string | — | Filter by event name (partial match). Reads 100 events at a time |
+| `before` | integer | — | Only events recorded before this sequence number, the cursor Telescope's dashboard uses to load older entries. A filtered search that reads 100 events gives the number to pass here to keep searching. Can't be combined with `request_id` |
 
 **When to use:** Understanding event flow, checking which listeners were triggered, debugging event-driven logic.
 
@@ -182,8 +185,9 @@ Lists and analyzes gate/authorization checks recorded by Telescope.
 |-----------|------|---------|-------------|
 | `id` | string | — | ID of specific gate check |
 | `limit` | integer | 50 | Maximum number of gate checks to return |
-| `ability` | string | — | Filter by gate ability name |
-| `result` | string | — | Filter by check result: `allowed` or `denied` |
+| `ability` | string | — | Filter by gate ability name (partial match). Reads 100 gate checks at a time |
+| `result` | string | — | Filter by check result: `allowed` or `denied`. Reads 100 gate checks at a time |
+| `before` | integer | — | Only gate checks recorded before this sequence number, the cursor Telescope's dashboard uses to load older entries. A filtered search that reads 100 gate checks gives the number to pass here to keep searching |
 
 **When to use:** Debugging authorization issues, auditing access control decisions.
 
@@ -238,9 +242,10 @@ Lists and analyzes emails sent, recorded by Telescope.
 |-----------|------|---------|-------------|
 | `id` | string | — | ID of specific email |
 | `limit` | integer | 50 | Maximum number of emails to return |
-| `to` | string | — | Filter by recipient |
-| `subject` | string | — | Filter by subject |
+| `to` | string | — | Filter by recipient address or name (partial match). Reads 100 emails at a time |
+| `subject` | string | — | Filter by subject (partial match). Reads 100 emails at a time |
 | `include_related` | boolean | true | Include summary of related entries |
+| `before` | integer | — | Only emails recorded before this sequence number, the cursor Telescope's dashboard uses to load older entries. A filtered search that reads 100 emails gives the number to pass here to keep searching |
 
 **When to use:** Verifying emails were sent, debugging mail content, checking recipients.
 
@@ -257,9 +262,10 @@ Lists and analyzes Eloquent model operations recorded by Telescope.
 | `id` | string | — | ID of specific model operation |
 | `request_id` | string | — | Filter by request ID (uses batch_id grouping) |
 | `limit` | integer | 50 | Maximum number of operations to return |
-| `action` | string | — | Filter by action type: `created`, `updated`, `deleted` |
-| `model` | string | — | Filter by model class name |
+| `action` | string | — | Filter by action type: `created`, `updated`, `deleted`. Reads 100 operations at a time |
+| `model` | string | — | Filter by model class or short name (e.g. `User` for `App\Models\User`). Reads 100 operations at a time |
 | `include_related` | boolean | true | Include summary of related entries |
+| `before` | integer | — | Only operations recorded before this sequence number, the cursor Telescope's dashboard uses to load older entries. A filtered search that reads 100 operations gives the number to pass here to keep searching. Can't be combined with `request_id` |
 
 **When to use:** Tracking model changes, auditing data modifications, debugging unexpected writes.
 
@@ -275,9 +281,11 @@ Lists and analyzes notifications recorded by Telescope.
 |-----------|------|---------|-------------|
 | `id` | string | — | ID of specific notification |
 | `limit` | integer | 50 | Maximum number of notifications to return |
-| `channel` | string | — | Filter by channel (mail, database, slack, etc.) |
-| `status` | string | — | Filter by status: `sent`, `failed` |
+| `channel` | string | — | Filter by channel (mail, database, slack, etc.). Reads 100 notifications at a time |
 | `include_related` | boolean | true | Include summary of related entries |
+| `before` | integer | — | Only notifications recorded before this sequence number, the cursor Telescope's dashboard uses to load older entries. A filtered search that reads 100 notifications gives the number to pass here to keep searching |
+
+Telescope records no status for notifications, so the previous `status` filter (which could never match anything) was removed.
 
 **When to use:** Verifying notifications were delivered, debugging notification failures.
 
@@ -307,7 +315,8 @@ Lists and analyzes Redis command executions recorded by Telescope.
 |-----------|------|---------|-------------|
 | `id` | string | — | ID of specific Redis operation |
 | `limit` | integer | 50 | Maximum number of operations to return |
-| `command` | string | — | Filter by Redis command (e.g., GET, SET, DEL). Case-insensitive |
+| `command` | string | — | Filter by Redis command (e.g., GET, SET, DEL; partial match against the full formatted command). Reads 100 operations at a time |
+| `before` | integer | — | Only operations recorded before this sequence number, the cursor Telescope's dashboard uses to load older entries. A filtered search that reads 100 operations gives the number to pass here to keep searching |
 
 **When to use:** Debugging Redis usage, monitoring command frequency, checking connection and duration.
 

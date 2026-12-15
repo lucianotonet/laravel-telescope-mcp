@@ -336,19 +336,19 @@ All 19 MCP tools are fully operational and provide structured responses with bot
 | **Queries** | ✅ | Monitors database queries with performance metrics | `id`, `limit`, `slow` (boolean), `before` |
 | **Logs** | ✅ | Records application logs with filtering | `id`, `limit`, `level`, `message`, `before` |
 | **HTTP Client** | ✅ | Monitors outgoing HTTP requests | `id`, `limit`, `method`, `status`, `url`, `before` |
-| **Mail** | ✅ | Monitors email operations | `id`, `limit`, `to`, `subject` |
-| **Notifications** | ✅ | Records notification dispatches | `id`, `limit`, `channel`, `status` |
+| **Mail** | ✅ | Monitors email operations | `id`, `limit`, `to`, `subject`, `before` |
+| **Notifications** | ✅ | Records notification dispatches | `id`, `limit`, `channel`, `before` |
 | **Jobs** | ✅ | Tracks queued job executions | `id`, `limit`, `status`, `queue`, `before` |
-| **Events** | ✅ | Monitors event dispatches | `id`, `limit`, `name` |
-| **Models** | ✅ | Tracks Eloquent model operations | `id`, `limit`, `action`, `model` |
+| **Events** | ✅ | Monitors event dispatches | `id`, `limit`, `name`, `before` |
+| **Models** | ✅ | Tracks Eloquent model operations | `id`, `limit`, `action`, `model`, `before` |
 | **Cache** | ✅ | Monitors cache operations | `id`, `limit`, `operation`, `key`, `before` |
-| **Redis** | ✅ | Tracks Redis operations | `id`, `limit`, `command` |
+| **Redis** | ✅ | Tracks Redis operations | `id`, `limit`, `command`, `before` |
 | **Schedule** | ✅ | Monitors scheduled task executions | `id`, `limit` |
 | **Views** | ✅ | Records view renders | `id`, `limit` |
-| **Dumps** | ✅ | Records var_dump and dd() calls | `id`, `limit`, `file`, `line` |
-| **Commands** | ✅ | Tracks Artisan command executions | `id`, `limit`, `command`, `status` |
-| **Gates** | ✅ | Records authorization checks | `id`, `limit`, `ability`, `result` |
-| **Batches** | ✅ | Lists and analyzes batch operations | `id`, `limit`, `status`, `name` |
+| **Dumps** | ✅ | Records var_dump and dd() calls | `id`, `limit` |
+| **Commands** | ✅ | Tracks Artisan command executions | `id`, `limit`, `command`, `status`, `before` |
+| **Gates** | ✅ | Records authorization checks | `id`, `limit`, `ability`, `result`, `before` |
+| **Batches** | ✅ | Lists and analyzes batch operations | `id`, `limit`, `status`, `name`, `before` |
 | **Prune** | ✅ | Removes old Telescope entries | `hours` |
 
 ## Current Status & Features

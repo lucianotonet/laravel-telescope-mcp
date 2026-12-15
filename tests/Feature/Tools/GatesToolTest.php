@@ -146,3 +146,67 @@ test('gates tool shows denied status correctly', function () {
 
     expect($response->content()->toArray()['text'] ?? '')->toContain('Denied');
 });
+
+test('gates tool reads gate checks recorded before the given sequence', function () {
+    $repository = Mockery::mock(EntriesRepository::class);
+    $repository->shouldReceive('get')
+        ->with(EntryType::GATE, Mockery::on(fn(EntryQueryOptions $options) => $options->beforeSequence === 50))
+        ->once()
+        ->andReturn(collect([
+            new EntryResult('gate-49', 49, 'batch-49', 'gate', null, ['ability' => 'old-ability', 'result' => true, 'user' => 'u@x.com'], now(), []),
+        ]));
+
+    $tool = new GatesTool();
+    $response = $tool->handle(new Request(['before' => 50]), $repository);
+
+    expect($response->content()->toArray()['text'] ?? '')->toContain('old-ability');
+});
+
+test('gates tool gives the sequence to carry on from when a filter reads 100 gate checks', function () {
+    $entries = collect(range(100, 1))->map(fn(int $i) => new EntryResult("gate-{$i}", $i, "batch-{$i}", 'gate', null, ['ability' => 'view', 'result' => true, 'user' => 'u@x.com'], now(), []));
+
+    $repository = Mockery::mock(EntriesRepository::class);
+    $repository->shouldReceive('get')
+        ->with(EntryType::GATE, Mockery::type(EntryQueryOptions::class))
+        ->once()
+        ->andReturn($entries);
+
+    $tool = new GatesTool();
+    $response = $tool->handle(new Request(['ability' => 'nothing-matches']), $repository);
+
+    expect($response->content()->toArray()['text'] ?? '')->toContain('Searched 100 gate checks')->toContain('Pass before: 1 to search further back');
+});
+
+test('gates tool carries on from the 50th match when all 100 gate checks read match the filter', function () {
+    $entries = collect(range(200, 101))->map(fn(int $i) => new EntryResult("gate-{$i}", $i, "batch-{$i}", 'gate', null, ['ability' => 'view', 'result' => true, 'user' => 'u@x.com'], now(), []));
+
+    $repository = Mockery::mock(EntriesRepository::class);
+    $repository->shouldReceive('get')
+        ->with(EntryType::GATE, Mockery::type(EntryQueryOptions::class))
+        ->once()
+        ->andReturn($entries);
+
+    $tool = new GatesTool();
+    $text = $tool->handle(new Request(['ability' => 'view']), $repository)->content()->toArray()['text'] ?? '';
+
+    expect($text)->toContain('"total": 50')->toContain('Pass before: 151 to search further back');
+});
+
+test('gates tool displays and filters the denied string result recorded by Telescope', function () {
+    $denied = new EntryResult('gate-1', 1, 'batch-1', 'gate', null, ['ability' => 'admin', 'result' => 'denied', 'user' => 'u@x.com'], now(), []);
+    $allowed = new EntryResult('gate-2', 2, 'batch-2', 'gate', null, ['ability' => 'edit', 'result' => 'allowed', 'user' => 'u@x.com'], now(), []);
+
+    $repository = Mockery::mock(EntriesRepository::class);
+    $repository->shouldReceive('get')
+        ->with(EntryType::GATE, Mockery::type(EntryQueryOptions::class))
+        ->twice()
+        ->andReturn(collect([$denied, $allowed]));
+
+    $tool = new GatesTool();
+
+    $filtered = $tool->handle(new Request(['result' => 'denied']), $repository)->content()->toArray()['text'] ?? '';
+    expect($filtered)->toContain('admin')->not->toContain('edit');
+
+    $all = $tool->handle(new Request([]), $repository)->content()->toArray()['text'] ?? '';
+    expect($all)->toContain('Denied');
+});

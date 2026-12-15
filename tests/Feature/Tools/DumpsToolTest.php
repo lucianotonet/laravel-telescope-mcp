@@ -90,8 +90,8 @@ test('dumps tool returns error when id not found', function () {
     expect($response->isError())->toBeTrue();
 });
 
-test('dumps tool filters by file', function () {
-    $entry = new EntryResult(
+test('dumps tool lists all dumps when a file filter is given since Telescope records no file data', function () {
+    $filtered = new EntryResult(
         'dump-1',
         null,
         'batch-1',
@@ -105,17 +105,31 @@ test('dumps tool filters by file', function () {
         now(),
         []
     );
+    $other = new EntryResult(
+        'dump-2',
+        null,
+        'batch-2',
+        'dump',
+        null,
+        [
+            'dump' => 'Other dump',
+        ],
+        now(),
+        []
+    );
 
     $repository = Mockery::mock(EntriesRepository::class);
     $repository->shouldReceive('get')
         ->with(EntryType::DUMP, Mockery::type(EntryQueryOptions::class))
         ->once()
-        ->andReturn(collect([$entry]));
+        ->andReturn(collect([$filtered, $other]));
 
     $tool = new DumpsTool();
     $response = $tool->handle(new Request(['file' => '/app/Filtered.php']), $repository);
 
-    expect($response->content()->toArray()['text'] ?? '')->toContain('Filtered.php');
+    $text = $response->content()->toArray()['text'] ?? '';
+    expect($text)->toContain('dump-1');
+    expect($text)->toContain('dump-2');
 });
 
 test('dumps tool handles array dumps correctly', function () {

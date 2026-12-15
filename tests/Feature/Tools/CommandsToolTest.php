@@ -241,3 +241,68 @@ test('commands tool falls back to entry timestamp when content has no created_at
     expect($text)->toContain('test:command');
     expect($text)->not->toContain('Unknown');
 });
+
+test('commands tool reads commands recorded before the given sequence', function () {
+    $repository = Mockery::mock(EntriesRepository::class);
+    $repository->shouldReceive('get')
+        ->with(EntryType::COMMAND, Mockery::on(fn(EntryQueryOptions $options) => $options->beforeSequence === 50))
+        ->once()
+        ->andReturn(collect([
+            new EntryResult('cmd-49', 49, 'batch-49', 'command', null, ['command' => 'migrate:old', 'exit_code' => 0], now(), []),
+        ]));
+
+    $tool = new CommandsTool();
+    $response = $tool->handle(new Request(['before' => 50]), $repository);
+
+    expect($response->content()->toArray()['text'] ?? '')->toContain('migrate:old');
+});
+
+test('commands tool gives the sequence to carry on from when a filter reads 100 commands', function () {
+    $entries = collect(range(100, 1))->map(fn(int $i) => new EntryResult("cmd-{$i}", $i, "batch-{$i}", 'command', null, ['command' => "inspire", 'exit_code' => 0], now(), []));
+
+    $repository = Mockery::mock(EntriesRepository::class);
+    $repository->shouldReceive('get')
+        ->with(EntryType::COMMAND, Mockery::type(EntryQueryOptions::class))
+        ->once()
+        ->andReturn($entries);
+
+    $tool = new CommandsTool();
+    $response = $tool->handle(new Request(['command' => 'nothing-matches']), $repository);
+
+    expect($response->content()->toArray()['text'] ?? '')->toContain('Searched 100 command executions')->toContain('Pass before: 1 to search further back');
+});
+
+test('commands tool carries on from the 50th match when all 100 commands read match the filter', function () {
+    $entries = collect(range(200, 101))->map(fn(int $i) => new EntryResult("cmd-{$i}", $i, "batch-{$i}", 'command', null, ['command' => "inspire", 'exit_code' => 0], now(), []));
+
+    $repository = Mockery::mock(EntriesRepository::class);
+    $repository->shouldReceive('get')
+        ->with(EntryType::COMMAND, Mockery::type(EntryQueryOptions::class))
+        ->once()
+        ->andReturn($entries);
+
+    $tool = new CommandsTool();
+    $text = $tool->handle(new Request(['command' => 'inspire']), $repository)->content()->toArray()['text'] ?? '';
+
+    expect($text)->toContain('"total": 50')->toContain('Pass before: 151 to search further back');
+});
+
+test('commands tool status filter separates success error and unknown exit codes', function () {
+    $success = new EntryResult('cmd-1', 1, 'batch-1', 'command', null, ['command' => 'ok', 'exit_code' => 0], now(), []);
+    $failed = new EntryResult('cmd-2', 2, 'batch-2', 'command', null, ['command' => 'boom', 'exit_code' => 1], now(), []);
+    $unknown = new EntryResult('cmd-3', 3, 'batch-3', 'command', null, ['command' => 'partial', 'exit_code' => null], now(), []);
+
+    $repository = Mockery::mock(EntriesRepository::class);
+    $repository->shouldReceive('get')
+        ->with(EntryType::COMMAND, Mockery::type(EntryQueryOptions::class))
+        ->twice()
+        ->andReturn(collect([$success, $failed, $unknown]));
+
+    $tool = new CommandsTool();
+
+    $errors = $tool->handle(new Request(['status' => 'error']), $repository)->content()->toArray()['text'] ?? '';
+    expect($errors)->toContain('boom')->not->toContain('ok')->not->toContain('partial');
+
+    $successes = $tool->handle(new Request(['status' => 'success']), $repository)->content()->toArray()['text'] ?? '';
+    expect($successes)->toContain('ok')->not->toContain('boom')->not->toContain('partial');
+});

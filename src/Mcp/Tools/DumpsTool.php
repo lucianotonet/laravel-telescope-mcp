@@ -34,28 +34,20 @@ class DumpsTool extends Tool
 
     public function schema(JsonSchema $schema): array
     {
+        // No content filters here: DumpWatcher records only the dump itself
+        // (no file/line in the entry content and no tags), so the previous
+        // file/line tag filters could never match and were removed.
         return [
             'id' => $schema->string()->description('ID of specific dump entry'),
             'limit' => $schema->integer()->default(50)->description('Maximum number of dump entries to return'),
-            'file' => $schema->string()->description('Filter by file path'),
-            'line' => $schema->integer()->description('Filter by line number'),
         ];
     }
 
     protected function listDumps(Request $request, EntriesRepository $repository): Response
     {
         $limit = min($request->integer('limit', 50), 100);
-        $options = new EntryQueryOptions();
-        $options->limit($limit);
 
-        if ($file = $request->get('file')) {
-            $options->tag('file:' . $file);
-        }
-        if ($line = $request->get('line')) {
-            $options->tag('line:' . $line);
-        }
-
-        $entries = $repository->get(EntryType::DUMP, $options);
+        $entries = $repository->get(EntryType::DUMP, (new EntryQueryOptions())->limit($limit));
         if (empty($entries)) {
             return Response::text("No dump entries found.");
         }

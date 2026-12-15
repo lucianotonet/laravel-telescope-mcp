@@ -186,3 +186,63 @@ test('models tool lists models for request when request_id is provided', functio
     expect($response)->toBeInstanceOf(Response::class);
     expect($response->content()->toArray()['text'] ?? '')->toContain('No model operations found for request');
 });
+
+test('models tool reads operations recorded before the given sequence', function () {
+    $repository = Mockery::mock(EntriesRepository::class);
+    $repository->shouldReceive('get')
+        ->with(EntryType::MODEL, Mockery::on(fn(EntryQueryOptions $options) => $options->beforeSequence === 50))
+        ->once()
+        ->andReturn(collect([
+            new EntryResult('model-49', 49, 'batch-49', 'model', null, ['action' => 'created', 'model' => 'App\Models\Old'], now(), []),
+        ]));
+
+    $tool = new ModelsTool();
+    $response = $tool->handle(new Request(['before' => 50]), $repository);
+
+    expect($response->content()->toArray()['text'] ?? '')->toContain('App\Models\Old');
+});
+
+test('models tool gives the sequence to carry on from when a filter reads 100 operations', function () {
+    $entries = collect(range(100, 1))->map(fn(int $i) => new EntryResult("model-{$i}", $i, "batch-{$i}", 'model', null, ['action' => 'created', 'model' => 'App\Models\User'], now(), []));
+
+    $repository = Mockery::mock(EntriesRepository::class);
+    $repository->shouldReceive('get')
+        ->with(EntryType::MODEL, Mockery::type(EntryQueryOptions::class))
+        ->once()
+        ->andReturn($entries);
+
+    $tool = new ModelsTool();
+    $response = $tool->handle(new Request(['action' => 'deleted']), $repository);
+
+    expect($response->content()->toArray()['text'] ?? '')->toContain('Searched 100 model operations')->toContain('Pass before: 1 to search further back');
+});
+
+test('models tool model filter matches full class or short name without tags', function () {
+    $comment = new EntryResult('model-1', 1, 'batch-1', 'model', null, ['action' => 'created', 'model' => 'App\Models\Comment'], now(), []);
+    $user = new EntryResult('model-2', 2, 'batch-2', 'model', null, ['action' => 'created', 'model' => 'App\Models\User'], now(), []);
+
+    $repository = Mockery::mock(EntriesRepository::class);
+    $repository->shouldReceive('get')
+        ->with(EntryType::MODEL, Mockery::type(EntryQueryOptions::class))
+        ->twice()
+        ->andReturn(collect([$comment, $user]));
+
+    $tool = new ModelsTool();
+
+    $byShortName = $tool->handle(new Request(['model' => 'Comment']), $repository)->content()->toArray()['text'] ?? '';
+    expect($byShortName)->toContain('model-1')->not->toContain('model-2');
+
+    $byFullName = $tool->handle(new Request(['model' => 'app\models\comment']), $repository)->content()->toArray()['text'] ?? '';
+    expect($byFullName)->toContain('model-1');
+});
+
+test('models tool refuses before with request_id rather than ignoring it', function () {
+    $repository = Mockery::mock(EntriesRepository::class);
+    $repository->shouldNotReceive('get');
+
+    $tool = new ModelsTool();
+    $response = $tool->handle(new Request(['request_id' => 'batch-1', 'before' => 50]), $repository);
+
+    expect($response->isError())->toBeTrue();
+    expect($response->content()->toArray()['text'] ?? '')->toContain("before can't be combined with request_id");
+});

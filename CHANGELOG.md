@@ -5,7 +5,12 @@ All notable changes to `laravel-telescope-mcp` will be documented in this file.
 ## [Unreleased]
 
 ### Changed
-- README: document that Telescope ≥ 5.29 requires Laravel 12+ (dependency floor bump in [laravel/telescope#1789](https://github.com/laravel/telescope/pull/1789)). Laravel 11 continues to work with Telescope ≤ 5.28 via Composer resolution; package constraints remain `laravel/framework: ^11|^12|^13` and `laravel/telescope: ^5.0`.
+- README: document that Telescope ≥ 5.29 requires Laravel 12+ (dependency floor bump in [laravel/telescope#1789](https://github.com/laravel/telescope/pull/1789)). Laravel 11 continues to work with Telescope ≤ 5.28 via Composer resolution; package constraints remain `laravel/framework: ^11|^12|^13` and `laravel/telescope: ^5.0`. (#31)
+- Tag-based list filters that could never match are gone from the remaining tools — `batches` (`status`, `name`), `commands` (`command`, `status`), `gates` (`ability`, `result`), `redis` (`command`), `notifications` (`channel`), `events` (`name`), `models` (`action`, `model`), `mail` (`to`, `subject`) now filter on entry content in memory, the same pattern as #13/#30/#32, with the shared 100-entry window, `before` paging and carry-on hints from #32. `models` accepts the model class or its short name. `batches` derives the status from counters/timestamps when the entry has no status key (Telescope's `Batch::toArray()` records none), and `gates` displays Telescope's `denied` string result correctly. (#33)
+- Removed `dumps` `file`/`line` filters and `notifications` `status` filter: Telescope records no file/line for dumps and no status for notifications, so those filters could never match anything. (#33)
+
+### Fixed
+- `gates` tool showed `Allowed` for Telescope's string `denied` result (truthy string), both in the list and detail views. (#33)
 
 ## [1.3.0] - 2026-12-15
 

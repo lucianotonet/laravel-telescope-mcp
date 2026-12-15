@@ -8,7 +8,7 @@ use Laravel\Mcp\Response;
 use Laravel\Mcp\Server\Tool;
 use Laravel\Telescope\Contracts\EntriesRepository;
 use Laravel\Telescope\EntryType;
-use Laravel\Telescope\Storage\EntryQueryOptions;
+use LucianoTonet\TelescopeMcp\Mcp\Tools\Traits\PagingSupport;
 use LucianoTonet\TelescopeMcp\Support\DateFormatter;
 
 /**
@@ -16,6 +16,7 @@ use LucianoTonet\TelescopeMcp\Support\DateFormatter;
  */
 class RedisTool extends Tool
 {
+    use PagingSupport;
     protected string $name = 'redis';
     protected string $title = 'Telescope Redis';
     protected string $description = 'Lists and analyzes Redis operations recorded by Telescope.';
@@ -37,27 +38,34 @@ class RedisTool extends Tool
         return [
             'id' => $schema->string()->description('ID of specific Redis operation'),
             'limit' => $schema->integer()->default(50)->description('Max operations'),
-            'command' => $schema->string()->description('Filter by Redis command (e.g., GET, SET, DEL)'),
+            'command' => $schema->string()->description('Filter by Redis command (e.g., GET, SET, DEL; partial match), within 100 operations at a time (see before)'),
+            'before' => $schema->integer()->description('Only operations recorded before this sequence number, the cursor Telescope\'s dashboard uses to load older entries. A filtered search that reads 100 operations gives the number to pass here to keep searching'),
         ];
     }
 
     protected function listRedisOperations(Request $request, EntriesRepository $repository): Response
     {
         $limit = min($request->integer('limit', 50), 100);
-        $options = new EntryQueryOptions();
-        $options->limit($limit);
+        $commandFilter = $request->get('command');
 
-        if ($command = $request->get('command')) {
-            $options->tag('command:' . strtoupper($command));
+        $filter = null;
+        if ($commandFilter !== null) {
+            // RedisWatcher records no tags and its command content is the full
+            // formatted command (e.g. "get user:1"), so match as a substring.
+            $filter = function ($entry) use ($commandFilter): bool {
+                $content = is_array($entry->content) ? $entry->content : [];
+
+                return stripos((string) ($content['command'] ?? ''), (string) $commandFilter) !== false;
+            };
         }
 
-        $entries = $repository->get(EntryType::REDIS, $options);
-        if (empty($entries)) {
+        $read = $this->readEntries($repository, EntryType::REDIS, $request, $limit, $filter);
+        if ($read['empty']) {
             return Response::text("No Redis operations found.");
         }
 
         $operations = [];
-        foreach ($entries as $entry) {
+        foreach (array_slice($read['matches'], 0, $limit) as $entry) {
             $content = is_array($entry->content) ? $entry->content : [];
             $operations[] = [
                 'id' => $entry->id,
@@ -91,6 +99,8 @@ class RedisTool extends Tool
                 $op['created_at']
             );
         }
+
+        $table .= $this->carryOnNote($read, $limit, 'Redis operations');
 
         $table .= "\n\n--- JSON Data ---\n" . json_encode(['total' => count($operations), 'operations' => $operations], JSON_PRETTY_PRINT);
         return Response::text($table);

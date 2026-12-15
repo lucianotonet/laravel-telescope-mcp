@@ -8,8 +8,8 @@ use Laravel\Mcp\Response;
 use Laravel\Mcp\Server\Tool;
 use Laravel\Telescope\Contracts\EntriesRepository;
 use Laravel\Telescope\EntryType;
-use Laravel\Telescope\Storage\EntryQueryOptions;
 use LucianoTonet\TelescopeMcp\Mcp\Tools\Traits\BatchQuerySupport;
+use LucianoTonet\TelescopeMcp\Mcp\Tools\Traits\PagingSupport;
 use LucianoTonet\TelescopeMcp\Support\DateFormatter;
 
 /**
@@ -18,6 +18,7 @@ use LucianoTonet\TelescopeMcp\Support\DateFormatter;
 class NotificationsTool extends Tool
 {
     use BatchQuerySupport;
+    use PagingSupport;
 
     protected string $name = 'notifications';
     protected string $title = 'Telescope Notifications';
@@ -38,35 +39,41 @@ class NotificationsTool extends Tool
 
     public function schema(JsonSchema $schema): array
     {
+        // No status filter: NotificationWatcher records no status in the entry
+        // content, so the previous status tag filter could never match and was
+        // removed (the previous channel tag filter never matched either).
         return [
             'id' => $schema->string()->description('ID of specific notification'),
             'limit' => $schema->integer()->default(50)->description('Max notifications'),
-            'channel' => $schema->string()->description('Filter by channel (mail, database, etc.)'),
-            'status' => $schema->string()->description('Filter by status (sent, failed)'),
+            'channel' => $schema->string()->description('Filter by channel (mail, database, etc.), within 100 notifications at a time (see before)'),
             'include_related' => $schema->boolean()->default(true),
+            'before' => $schema->integer()->description('Only notifications recorded before this sequence number, the cursor Telescope\'s dashboard uses to load older entries. A filtered search that reads 100 notifications gives the number to pass here to keep searching'),
         ];
     }
 
     protected function listNotifications(Request $request, EntriesRepository $repository): Response
     {
         $limit = min($request->integer('limit', 50), 100);
-        $options = new EntryQueryOptions();
-        $options->limit($limit);
+        $channelFilter = $request->get('channel');
 
-        if ($channel = $request->get('channel')) {
-            $options->tag('channel:' . $channel);
-        }
-        if ($status = $request->get('status')) {
-            $options->tag('status:' . $status);
+        $filter = null;
+        if ($channelFilter !== null) {
+            // NotificationWatcher tags the notifiable and extracted tags only,
+            // never the channel, so filter on entry content.
+            $filter = function ($entry) use ($channelFilter): bool {
+                $content = is_array($entry->content) ? $entry->content : [];
+
+                return strtolower((string) ($content['channel'] ?? '')) === strtolower((string) $channelFilter);
+            };
         }
 
-        $entries = $repository->get(EntryType::NOTIFICATION, $options);
-        if (empty($entries)) {
+        $read = $this->readEntries($repository, EntryType::NOTIFICATION, $request, $limit, $filter);
+        if ($read['empty']) {
             return Response::text("No notifications found.");
         }
 
         $notifications = [];
-        foreach ($entries as $entry) {
+        foreach (array_slice($read['matches'], 0, $limit) as $entry) {
             $content = is_array($entry->content) ? $entry->content : [];
             $notifications[] = [
                 'id' => $entry->id,
@@ -101,6 +108,8 @@ class NotificationsTool extends Tool
                 $notif['created_at']
             );
         }
+
+        $table .= $this->carryOnNote($read, $limit, 'notifications');
 
         $table .= "\n\n--- JSON Data ---\n" . json_encode(['total' => count($notifications), 'notifications' => $notifications], JSON_PRETTY_PRINT);
         return Response::text($table);

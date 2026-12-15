@@ -122,3 +122,48 @@ test('redis tool filters by command', function () {
 
     expect($response->content()->toArray()['text'] ?? '')->toContain('DEL');
 });
+
+test('redis tool reads operations recorded before the given sequence', function () {
+    $repository = Mockery::mock(EntriesRepository::class);
+    $repository->shouldReceive('get')
+        ->with(EntryType::REDIS, Mockery::on(fn(EntryQueryOptions $options) => $options->beforeSequence === 50))
+        ->once()
+        ->andReturn(collect([
+            new EntryResult('redis-49', 49, 'batch-49', 'redis', null, ['command' => 'get old:key', 'time' => '0.2'], now(), []),
+        ]));
+
+    $tool = new RedisTool();
+    $response = $tool->handle(new Request(['before' => 50]), $repository);
+
+    expect($response->content()->toArray()['text'] ?? '')->toContain('old:key');
+});
+
+test('redis tool gives the sequence to carry on from when a filter reads 100 operations', function () {
+    $entries = collect(range(100, 1))->map(fn(int $i) => new EntryResult("redis-{$i}", $i, "batch-{$i}", 'redis', null, ['command' => 'get key', 'time' => '0.1'], now(), []));
+
+    $repository = Mockery::mock(EntriesRepository::class);
+    $repository->shouldReceive('get')
+        ->with(EntryType::REDIS, Mockery::type(EntryQueryOptions::class))
+        ->once()
+        ->andReturn($entries);
+
+    $tool = new RedisTool();
+    $response = $tool->handle(new Request(['command' => 'nothing-matches']), $repository);
+
+    expect($response->content()->toArray()['text'] ?? '')->toContain('Searched 100 Redis operations')->toContain('Pass before: 1 to search further back');
+});
+
+test('redis tool command filter matches the formatted command case-insensitively', function () {
+    $entry = new EntryResult('redis-1', 1, 'batch-1', 'redis', null, ['command' => 'get user:1', 'time' => '0.1'], now(), []);
+
+    $repository = Mockery::mock(EntriesRepository::class);
+    $repository->shouldReceive('get')
+        ->with(EntryType::REDIS, Mockery::type(EntryQueryOptions::class))
+        ->once()
+        ->andReturn(collect([$entry]));
+
+    $tool = new RedisTool();
+    $response = $tool->handle(new Request(['command' => 'GET']), $repository);
+
+    expect($response->content()->toArray()['text'] ?? '')->toContain('get user:1');
+});

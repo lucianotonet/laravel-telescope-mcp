@@ -8,8 +8,8 @@ use Laravel\Mcp\Response;
 use Laravel\Mcp\Server\Tool;
 use Laravel\Telescope\Contracts\EntriesRepository;
 use Laravel\Telescope\EntryType;
-use Laravel\Telescope\Storage\EntryQueryOptions;
 use LucianoTonet\TelescopeMcp\Mcp\Tools\Traits\BatchQuerySupport;
+use LucianoTonet\TelescopeMcp\Mcp\Tools\Traits\PagingSupport;
 use LucianoTonet\TelescopeMcp\Support\DateFormatter;
 
 /**
@@ -18,6 +18,7 @@ use LucianoTonet\TelescopeMcp\Support\DateFormatter;
 class MailTool extends Tool
 {
     use BatchQuerySupport;
+    use PagingSupport;
 
     protected string $name = 'mail';
     protected string $title = 'Telescope Mail';
@@ -41,32 +42,50 @@ class MailTool extends Tool
         return [
             'id' => $schema->string()->description('ID of specific email'),
             'limit' => $schema->integer()->default(50)->description('Max emails'),
-            'to' => $schema->string()->description('Filter by recipient'),
-            'subject' => $schema->string()->description('Filter by subject'),
+            'to' => $schema->string()->description('Filter by recipient (partial match), within 100 emails at a time (see before)'),
+            'subject' => $schema->string()->description('Filter by subject (partial match), within 100 emails at a time (see before)'),
             'include_related' => $schema->boolean()->default(true),
+            'before' => $schema->integer()->description('Only emails recorded before this sequence number, the cursor Telescope\'s dashboard uses to load older entries. A filtered search that reads 100 emails gives the number to pass here to keep searching'),
         ];
     }
 
     protected function listMails(Request $request, EntriesRepository $repository): Response
     {
         $limit = min($request->integer('limit', 50), 100);
-        $options = new EntryQueryOptions();
-        $options->limit($limit);
+        $toFilter = $request->get('to');
+        $subjectFilter = $request->get('subject');
 
-        if ($to = $request->get('to')) {
-            $options->tag($to);
-        }
-        if ($subject = $request->get('subject')) {
-            $options->tag($subject);
+        $filter = null;
+        if ($toFilter !== null || $subjectFilter !== null) {
+            // MailWatcher tags to/cc/bcc addresses only — no subject — so
+            // filter both on entry content. Addresses appear as map keys
+            // (address => name) in the content, so match keys and values.
+            $filter = function ($entry) use ($toFilter, $subjectFilter): bool {
+                $content = is_array($entry->content) ? $entry->content : [];
+
+                if ($toFilter !== null) {
+                    $recipients = '';
+                    foreach ((array) ($content['to'] ?? []) as $key => $value) {
+                        $recipients .= ' ' . (is_string($key) ? $key : '')
+                            . ' ' . (is_array($value) ? implode(' ', array_map('strval', $value)) : (string) $value);
+                    }
+
+                    if (stripos($recipients, (string) $toFilter) === false) {
+                        return false;
+                    }
+                }
+
+                return $subjectFilter === null || stripos((string) ($content['subject'] ?? ''), (string) $subjectFilter) !== false;
+            };
         }
 
-        $entries = $repository->get(EntryType::MAIL, $options);
-        if (empty($entries)) {
+        $read = $this->readEntries($repository, EntryType::MAIL, $request, $limit, $filter);
+        if ($read['empty']) {
             return Response::text("No emails found.");
         }
 
         $mails = [];
-        foreach ($entries as $entry) {
+        foreach (array_slice($read['matches'], 0, $limit) as $entry) {
             $content = is_array($entry->content) ? $entry->content : [];
 
             // Format recipients
@@ -105,6 +124,8 @@ class MailTool extends Tool
                 $mail['created_at']
             );
         }
+
+        $table .= $this->carryOnNote($read, $limit, 'emails');
 
         $table .= "\n\n--- JSON Data ---\n" . json_encode(['total' => count($mails), 'emails' => $mails], JSON_PRETTY_PRINT);
         return Response::text($table);

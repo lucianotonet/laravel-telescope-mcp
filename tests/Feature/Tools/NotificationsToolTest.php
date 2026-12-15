@@ -227,3 +227,48 @@ test('notifications tool includes related entries when include_related is true',
     expect($response->content()->toArray()['text'] ?? '')->toContain('Notification Details');
     expect($response->content()->toArray()['text'] ?? '')->toContain('Related Entries');
 });
+
+test('notifications tool reads notifications recorded before the given sequence', function () {
+    $repository = Mockery::mock(EntriesRepository::class);
+    $repository->shouldReceive('get')
+        ->with(EntryType::NOTIFICATION, Mockery::on(fn(EntryQueryOptions $options) => $options->beforeSequence === 50))
+        ->once()
+        ->andReturn(collect([
+            new EntryResult('notif-49', 49, 'batch-49', 'notification', null, ['channel' => 'mail', 'notification' => 'Old', 'notifiable' => 'u@x.com'], now(), []),
+        ]));
+
+    $tool = new NotificationsTool();
+    $response = $tool->handle(new Request(['before' => 50]), $repository);
+
+    expect($response->content()->toArray()['text'] ?? '')->toContain('Old');
+});
+
+test('notifications tool gives the sequence to carry on from when a filter reads 100 notifications', function () {
+    $entries = collect(range(100, 1))->map(fn(int $i) => new EntryResult("notif-{$i}", $i, "batch-{$i}", 'notification', null, ['channel' => 'mail', 'notification' => 'N', 'notifiable' => 'u@x.com'], now(), []));
+
+    $repository = Mockery::mock(EntriesRepository::class);
+    $repository->shouldReceive('get')
+        ->with(EntryType::NOTIFICATION, Mockery::type(EntryQueryOptions::class))
+        ->once()
+        ->andReturn($entries);
+
+    $tool = new NotificationsTool();
+    $response = $tool->handle(new Request(['channel' => 'slack']), $repository);
+
+    expect($response->content()->toArray()['text'] ?? '')->toContain('Searched 100 notifications')->toContain('Pass before: 1 to search further back');
+});
+
+test('notifications tool channel filter matches case-insensitively without tags', function () {
+    $entry = new EntryResult('notif-1', 1, 'batch-1', 'notification', null, ['channel' => 'Mail', 'notification' => 'App\N', 'notifiable' => 'u@x.com'], now(), []);
+
+    $repository = Mockery::mock(EntriesRepository::class);
+    $repository->shouldReceive('get')
+        ->with(EntryType::NOTIFICATION, Mockery::type(EntryQueryOptions::class))
+        ->once()
+        ->andReturn(collect([$entry]));
+
+    $tool = new NotificationsTool();
+    $response = $tool->handle(new Request(['channel' => 'MAIL']), $repository);
+
+    expect($response->content()->toArray()['text'] ?? '')->toContain('notif-1');
+});
