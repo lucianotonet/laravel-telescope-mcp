@@ -185,11 +185,11 @@ test('batches tool shows a status worked out from the batch rather than Unknown'
     $text = $tool->handle(new Request([]), $repository)->content()->toArray()['text'] ?? '';
 
     expect($text)->not->toContain('UNKNOWN')
-        ->toContain('PENDING')
-        ->toContain('PROCESSING')
-        ->toContain('FINISHED')
-        ->toContain('FAILED')
-        ->toContain('CANCELLED');
+        ->toMatch('/^batch-a\s+A\s+PENDING\s/m')
+        ->toMatch('/^batch-b\s+B\s+PROCESSING\s/m')
+        ->toMatch('/^batch-c\s+C\s+FINISHED\s/m')
+        ->toMatch('/^batch-d\s+D\s+FAILED\s/m')
+        ->toMatch('/^batch-e\s+E\s+CANCELLED\s/m');
 });
 
 test('batches tool carries on from the 50th match when all 100 batches read match the filter', function () {
@@ -205,6 +205,8 @@ test('batches tool carries on from the 50th match when all 100 batches read matc
     $text = $tool->handle(new Request(['status' => 'pending']), $repository)->content()->toArray()['text'] ?? '';
 
     expect($text)->toContain('Pass before: 151 to search further back');
+    expect(preg_match_all('/^batch-\d+ /m', $text))->toBe(50);
+    expect($text)->toMatch('/^batch-151 /m')->not->toMatch('/^batch-150 /m');
 });
 
 test('batches tool reads batches recorded before the given sequence', function () {
