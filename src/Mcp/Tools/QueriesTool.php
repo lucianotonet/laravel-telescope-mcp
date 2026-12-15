@@ -8,8 +8,8 @@ use Laravel\Mcp\Response;
 use Laravel\Mcp\Server\Tool;
 use Laravel\Telescope\Contracts\EntriesRepository;
 use Laravel\Telescope\EntryType;
-use Laravel\Telescope\Storage\EntryQueryOptions;
 use LucianoTonet\TelescopeMcp\Mcp\Tools\Traits\BatchQuerySupport;
+use LucianoTonet\TelescopeMcp\Mcp\Tools\Traits\PagingSupport;
 use LucianoTonet\TelescopeMcp\Support\DateFormatter;
 
 /**
@@ -18,6 +18,7 @@ use LucianoTonet\TelescopeMcp\Support\DateFormatter;
 class QueriesTool extends Tool
 {
     use BatchQuerySupport;
+    use PagingSupport;
 
     protected string $name = 'queries';
     protected string $title = 'Telescope Database Queries';
@@ -33,12 +34,14 @@ class QueriesTool extends Tool
 
             // Check if filtering by path (most specific/direct UX)
             if ($path = $request->get('path')) {
-                return $this->listQueriesForPath($path, $request, $repository);
+                return $this->refuseBeforeWith($request, 'path')
+                    ?? $this->listQueriesForPath($path, $request, $repository);
             }
 
             // Check if filtering by request_id
             if ($requestId = $request->get('request_id')) {
-                return $this->listQueriesForRequest($requestId, $request, $repository);
+                return $this->refuseBeforeWith($request, 'request_id')
+                    ?? $this->listQueriesForRequest($requestId, $request, $repository);
             }
 
             return $this->listQueries($request, $repository);
@@ -54,7 +57,8 @@ class QueriesTool extends Tool
             'path' => $schema->string()->description('Get queries for the most recent request matching this path (e.g., /api/users)'),
             'request_id' => $schema->string()->description('Filter queries by a specific Request ID (ID returned by the requests tool)'),
             'limit' => $schema->integer()->default(50)->description('Maximum number of queries to return'),
-            'slow' => $schema->boolean()->default(false)->description('Filter only slow queries (>100ms)'),
+            'slow' => $schema->boolean()->default(false)->description('Filter only slow queries (>100ms), within up to 1,000 queries at a time (see before)'),
+            'before' => $schema->integer()->description('Only queries recorded before this sequence number, the cursor Telescope\'s dashboard uses to load older entries. A slow search that may have more gives the number to pass here to keep searching. Can\'t be combined with path or request_id'),
         ];
     }
 
@@ -63,31 +67,30 @@ class QueriesTool extends Tool
         $limit = min($request->integer('limit', 50), 100);
         $slow = $request->boolean('slow', false);
 
-        $options = new EntryQueryOptions();
+        $filter = null;
+        if ($slow) {
+            $filter = function ($entry): bool {
+                $content = is_array($entry->content) ? $entry->content : [];
+
+                // Queries taking more than 100ms are considered slow
+                return ($content['duration'] ?? $content['time'] ?? 0) > 100;
+            };
+        }
+
         // When looking for slow queries, widen the fetch window. Slow queries are
         // easily buried under many faster, more recent entries, so scanning only
         // the default (recent) page can miss them entirely.
-        $fetchLimit = $slow ? min(1000, max($limit * 20, 500)) : $limit;
-        $options->limit($fetchLimit);
-
-        $entries = $repository->get(EntryType::QUERY, $options);
-        if (empty($entries)) {
+        $read = $this->readEntries($repository, EntryType::QUERY, $request, $limit, $filter, min(1000, max($limit * 20, 500)));
+        if ($read['empty']) {
             return Response::text("No queries found.");
         }
 
         $queries = [];
 
-        foreach ($entries as $entry) {
+        foreach (array_slice($read['matches'], 0, $limit) as $entry) {
             $content = is_array($entry->content) ? $entry->content : [];
             $createdAt = DateFormatter::format($entry->createdAt ?? null);
-
             $duration = $content['duration'] ?? $content['time'] ?? 0;
-            $isSlow = $duration > 100; // Queries taking more than 100ms are considered slow
-
-            // Skip if we're only looking for slow queries and this one isn't slow
-            if ($slow && !$isSlow) {
-                continue;
-            }
 
             $queries[] = [
                 'id' => $entry->id,
@@ -98,11 +101,6 @@ class QueriesTool extends Tool
             ];
         }
 
-        // When scanning a wider window for slow queries, still respect the
-        // requested maximum number of results.
-        if (count($queries) > $limit) {
-            $queries = array_slice($queries, 0, $limit);
-        }
 
         // Tabular formatting for readability
         $table = "Database Queries:\n\n";
@@ -125,6 +123,8 @@ class QueriesTool extends Tool
                 $query['created_at']
             );
         }
+
+        $table .= $this->carryOnNote($read, $limit, 'queries');
 
         $combinedText = $table . "\n\n--- JSON Data ---\n" . json_encode([
             'total' => count($queries),

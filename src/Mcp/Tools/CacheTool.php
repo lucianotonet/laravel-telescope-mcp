@@ -8,8 +8,8 @@ use Laravel\Mcp\Response;
 use Laravel\Mcp\Server\Tool;
 use Laravel\Telescope\Contracts\EntriesRepository;
 use Laravel\Telescope\EntryType;
-use Laravel\Telescope\Storage\EntryQueryOptions;
 use LucianoTonet\TelescopeMcp\Mcp\Tools\Traits\BatchQuerySupport;
+use LucianoTonet\TelescopeMcp\Mcp\Tools\Traits\PagingSupport;
 use LucianoTonet\TelescopeMcp\Support\DateFormatter;
 
 /**
@@ -18,6 +18,7 @@ use LucianoTonet\TelescopeMcp\Support\DateFormatter;
 class CacheTool extends Tool
 {
     use BatchQuerySupport;
+    use PagingSupport;
 
     protected string $name = 'cache';
     protected string $title = 'Telescope Cache';
@@ -30,7 +31,8 @@ class CacheTool extends Tool
                 return $this->getCacheDetails($id, $repository);
             }
             if ($requestId = $request->get('request_id')) {
-                return $this->listCacheForRequest($requestId, $request, $repository);
+                return $this->refuseBeforeWith($request, 'request_id')
+                    ?? $this->listCacheForRequest($requestId, $request, $repository);
             }
             return $this->listCache($request, $repository);
         } catch (\Exception $e) {
@@ -44,8 +46,9 @@ class CacheTool extends Tool
             'id' => $schema->string()->description('ID of specific cache operation'),
             'request_id' => $schema->string()->description('Filter cache operations by request ID (uses batch_id grouping)'),
             'limit' => $schema->integer()->default(50)->description('Maximum number of cache operations to return'),
-            'operation' => $schema->string()->enum(['hit', 'miss', 'set', 'forget'])->description('Filter by operation type'),
-            'key' => $schema->string()->description('Filter by cache key (partial match)'),
+            'operation' => $schema->string()->enum(['hit', 'miss', 'set', 'forget'])->description('Filter by operation type, within 100 cache operations at a time (see before)'),
+            'key' => $schema->string()->description('Filter by cache key (partial match), within 100 cache operations at a time (see before)'),
+            'before' => $schema->integer()->description('Only cache operations recorded before this sequence number, the cursor Telescope\'s dashboard uses to load older entries. A filtered search that reads 100 cache operations gives the number to pass here to keep searching. Can\'t be combined with request_id'),
         ];
     }
 
@@ -55,40 +58,36 @@ class CacheTool extends Tool
         $operationFilter = $request->get('operation');
         $keyFilter = $request->get('key');
 
-        $options = new EntryQueryOptions();
-        $options->limit(($operationFilter !== null || $keyFilter !== null) ? 100 : $limit);
+        $filter = null;
+        if ($operationFilter !== null || $keyFilter !== null) {
+            $filter = function ($entry) use ($operationFilter, $keyFilter): bool {
+                $content = is_array($entry->content) ? $entry->content : [];
 
-        $entries = $repository->get(EntryType::CACHE, $options);
-        if (empty($entries)) {
+                if ($operationFilter !== null && strtolower((string) $operationFilter) !== strtolower((string) ($content['type'] ?? 'Unknown'))) {
+                    return false;
+                }
+
+                return $keyFilter === null || str_contains(strtolower((string) ($content['key'] ?? 'Unknown')), strtolower((string) $keyFilter));
+            };
+        }
+
+        $read = $this->readEntries($repository, EntryType::CACHE, $request, $limit, $filter);
+        if ($read['empty']) {
             return Response::text("No cache operations found.");
         }
 
         $operations = [];
-        foreach ($entries as $entry) {
+        foreach (array_slice($read['matches'], 0, $limit) as $entry) {
             $content = is_array($entry->content) ? $entry->content : [];
-            $createdAt = DateFormatter::format($entry->createdAt);
-
-            $operation = (string) ($content['type'] ?? 'Unknown');
-            $key = (string) ($content['key'] ?? 'Unknown');
-
-            if ($operationFilter !== null && strtolower((string) $operationFilter) !== strtolower($operation)) {
-                continue;
-            }
-
-            if ($keyFilter !== null && !str_contains(strtolower($key), strtolower((string) $keyFilter))) {
-                continue;
-            }
 
             $operations[] = [
                 'id' => $entry->id,
-                'operation' => $operation,
-                'key' => $key,
+                'operation' => (string) ($content['type'] ?? 'Unknown'),
+                'key' => (string) ($content['key'] ?? 'Unknown'),
                 'duration' => $content['duration'] ?? 0,
-                'created_at' => $createdAt,
+                'created_at' => DateFormatter::format($entry->createdAt),
             ];
         }
-
-        $operations = array_slice($operations, 0, $limit);
 
         $table = "Cache Operations:\n\n";
         $table .= sprintf(
@@ -116,6 +115,8 @@ class CacheTool extends Tool
                 $op['created_at']
             );
         }
+
+        $table .= $this->carryOnNote($read, $limit, 'cache operations');
 
         $combinedText = $table . "\n\n--- JSON Data ---\n" . json_encode([
             'total' => count($operations),

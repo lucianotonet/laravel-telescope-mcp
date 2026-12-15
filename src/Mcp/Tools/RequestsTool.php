@@ -8,8 +8,8 @@ use Laravel\Mcp\Response;
 use Laravel\Mcp\Server\Tool;
 use Laravel\Telescope\Contracts\EntriesRepository;
 use Laravel\Telescope\EntryType;
-use Laravel\Telescope\Storage\EntryQueryOptions;
 use LucianoTonet\TelescopeMcp\Mcp\Tools\Traits\BatchQuerySupport;
+use LucianoTonet\TelescopeMcp\Mcp\Tools\Traits\PagingSupport;
 use LucianoTonet\TelescopeMcp\Support\DateFormatter;
 
 /**
@@ -18,6 +18,7 @@ use LucianoTonet\TelescopeMcp\Support\DateFormatter;
 class RequestsTool extends Tool
 {
     use BatchQuerySupport;
+    use PagingSupport;
 
     protected string $name = 'requests';
     protected string $title = 'Telescope Requests';
@@ -42,9 +43,10 @@ class RequestsTool extends Tool
         return [
             'id' => $schema->string()->description('ID of specific request'),
             'limit' => $schema->integer()->default(50)->description('Max requests'),
-            'method' => $schema->string()->description('Filter by HTTP method'),
-            'status' => $schema->integer()->description('Filter by status code'),
-            'path' => $schema->string()->description('Filter by path'),
+            'method' => $schema->string()->description('Filter by HTTP method, within 100 requests at a time (see before)'),
+            'status' => $schema->integer()->description('Filter by status code, within 100 requests at a time (see before)'),
+            'path' => $schema->string()->description('Filter by path, within 100 requests at a time (see before)'),
+            'before' => $schema->integer()->description('Only requests recorded before this sequence number, the cursor Telescope\'s dashboard uses to load older entries. A filtered search that reads 100 requests gives the number to pass here to keep searching'),
             'include_related' => $schema->boolean()->default(true)->description('Include summary of related entries'),
             'include_queries' => $schema->boolean()->default(false)->description('Include detailed queries associated with this request'),
         ];
@@ -57,51 +59,44 @@ class RequestsTool extends Tool
         $statusFilter = $request->get('status');
         $pathFilter = $request->get('path');
 
-        $options = new EntryQueryOptions();
-        $options->limit(($methodFilter !== null || $statusFilter !== null || $pathFilter !== null) ? 100 : $limit);
+        $filter = null;
+        if ($methodFilter !== null || $statusFilter !== null || $pathFilter !== null) {
+            $filter = function ($entry) use ($methodFilter, $statusFilter, $pathFilter): bool {
+                $content = is_array($entry->content) ? $entry->content : [];
+                $uri = (string) ($content['uri'] ?? 'Unknown');
+                $parsedPath = parse_url($uri, PHP_URL_PATH);
+                $uriPath = ($parsedPath === false || $parsedPath === null) ? $uri : $parsedPath;
 
-        $entries = $repository->get(EntryType::REQUEST, $options);
-        if (empty($entries)) {
+                if ($methodFilter !== null && strtoupper((string) $methodFilter) !== strtoupper((string) ($content['method'] ?? 'Unknown'))) {
+                    return false;
+                }
+
+                if ($statusFilter !== null && (int) $statusFilter !== (int) ($content['response_status'] ?? 0)) {
+                    return false;
+                }
+
+                return $pathFilter === null || '/' . ltrim((string) $pathFilter, '/') === '/' . ltrim($uriPath, '/');
+            };
+        }
+
+        $read = $this->readEntries($repository, EntryType::REQUEST, $request, $limit, $filter);
+        if ($read['empty']) {
             return Response::text("No requests found.");
         }
 
         $requests = [];
-        foreach ($entries as $entry) {
+        foreach (array_slice($read['matches'], 0, $limit) as $entry) {
             $content = is_array($entry->content) ? $entry->content : [];
-
-            $method = (string) ($content['method'] ?? 'Unknown');
-            $status = (int) ($content['response_status'] ?? 0);
-            $uri = (string) ($content['uri'] ?? 'Unknown');
-            $parsedPath = parse_url($uri, PHP_URL_PATH);
-            $uriPath = ($parsedPath === false || $parsedPath === null) ? $uri : $parsedPath;
-
-            if ($methodFilter !== null && strtoupper((string) $methodFilter) !== strtoupper($method)) {
-                continue;
-            }
-
-            if ($statusFilter !== null && (int) $statusFilter !== $status) {
-                continue;
-            }
-
-            if ($pathFilter !== null) {
-                $normalizedFilterPath = '/' . ltrim((string) $pathFilter, '/');
-                $normalizedUriPath = '/' . ltrim($uriPath, '/');
-                if ($normalizedFilterPath !== $normalizedUriPath) {
-                    continue;
-                }
-            }
 
             $requests[] = [
                 'id' => $entry->id,
-                'method' => $method,
-                'uri' => $uri,
-                'status' => $status,
+                'method' => (string) ($content['method'] ?? 'Unknown'),
+                'uri' => (string) ($content['uri'] ?? 'Unknown'),
+                'status' => (int) ($content['response_status'] ?? 0),
                 'duration' => $content['duration'] ?? 0,
                 'created_at' => DateFormatter::format($entry->createdAt ?? null),
             ];
         }
-
-        $requests = array_slice($requests, 0, $limit);
 
         $table = "HTTP Requests:\n\n";
         $table .= sprintf("%-5s %-7s %-50s %-7s %-10s %-20s\n", "ID", "Method", "URI", "Status", "Time (ms)", "Created At");
@@ -127,6 +122,7 @@ class RequestsTool extends Tool
             );
         }
 
+        $table .= $this->carryOnNote($read, $limit, 'requests');
         $table .= "\n\n--- JSON Data ---\n" . json_encode(['total' => count($requests), 'requests' => $requests], JSON_PRETTY_PRINT);
         return Response::text($table);
     }

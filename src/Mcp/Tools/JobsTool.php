@@ -8,7 +8,7 @@ use Laravel\Mcp\Response;
 use Laravel\Mcp\Server\Tool;
 use Laravel\Telescope\Contracts\EntriesRepository;
 use Laravel\Telescope\EntryType;
-use Laravel\Telescope\Storage\EntryQueryOptions;
+use LucianoTonet\TelescopeMcp\Mcp\Tools\Traits\PagingSupport;
 use LucianoTonet\TelescopeMcp\Support\DateFormatter;
 
 /**
@@ -16,6 +16,8 @@ use LucianoTonet\TelescopeMcp\Support\DateFormatter;
  */
 class JobsTool extends Tool
 {
+    use PagingSupport;
+
     protected string $name = 'jobs';
     protected string $title = 'Telescope Jobs';
     protected string $description = 'Lists and analyzes jobs (queued tasks) recorded by Telescope.';
@@ -37,8 +39,9 @@ class JobsTool extends Tool
         return [
             'id' => $schema->string()->description('ID of specific job'),
             'limit' => $schema->integer()->default(50)->description('Max jobs'),
-            'status' => $schema->string()->description('Filter by status (pending, processed, failed)'),
-            'queue' => $schema->string()->description('Filter by specific queue'),
+            'status' => $schema->string()->description('Filter by status (pending, processed, failed), within 100 jobs at a time (see before)'),
+            'queue' => $schema->string()->description('Filter by specific queue, within 100 jobs at a time (see before)'),
+            'before' => $schema->integer()->description('Only jobs recorded before this sequence number, the cursor Telescope\'s dashboard uses to load older entries. A filtered search that reads 100 jobs gives the number to pass here to keep searching'),
         ];
     }
 
@@ -48,39 +51,37 @@ class JobsTool extends Tool
         $statusFilter = $request->get('status');
         $queueFilter = $request->get('queue');
 
-        $options = new EntryQueryOptions();
-        $options->limit(($statusFilter !== null || $queueFilter !== null) ? 100 : $limit);
+        $filter = null;
+        if ($statusFilter !== null || $queueFilter !== null) {
+            $filter = function ($entry) use ($statusFilter, $queueFilter): bool {
+                $content = is_array($entry->content) ? $entry->content : [];
 
-        $entries = $repository->get(EntryType::JOB, $options);
-        if (empty($entries)) {
+                if ($statusFilter !== null && strtolower((string) $statusFilter) !== strtolower((string) ($content['status'] ?? 'Unknown'))) {
+                    return false;
+                }
+
+                return $queueFilter === null || strtolower((string) $queueFilter) === strtolower((string) ($content['queue'] ?? 'default'));
+            };
+        }
+
+        $read = $this->readEntries($repository, EntryType::JOB, $request, $limit, $filter);
+        if ($read['empty']) {
             return Response::text("No jobs found.");
         }
 
         $jobs = [];
-        foreach ($entries as $entry) {
+        foreach (array_slice($read['matches'], 0, $limit) as $entry) {
             $content = is_array($entry->content) ? $entry->content : [];
-            $status = (string) ($content['status'] ?? 'Unknown');
-            $queue = (string) ($content['queue'] ?? 'default');
-
-            if ($statusFilter !== null && strtolower((string) $statusFilter) !== strtolower($status)) {
-                continue;
-            }
-
-            if ($queueFilter !== null && strtolower((string) $queueFilter) !== strtolower($queue)) {
-                continue;
-            }
 
             $jobs[] = [
                 'id' => $entry->id,
                 'name' => $content['name'] ?? 'Unknown',
-                'status' => $status,
-                'queue' => $queue,
+                'status' => (string) ($content['status'] ?? 'Unknown'),
+                'queue' => (string) ($content['queue'] ?? 'default'),
                 'attempts' => $content['attempts'] ?? 0,
                 'created_at' => DateFormatter::format($entry->createdAt),
             ];
         }
-
-        $jobs = array_slice($jobs, 0, $limit);
 
         $table = "Jobs:\n\n";
         $table .= sprintf("%-5s %-40s %-10s %-15s %-8s %-20s\n", "ID", "Name", "Status", "Queue", "Attempts", "Created At");
@@ -99,6 +100,7 @@ class JobsTool extends Tool
             );
         }
 
+        $table .= $this->carryOnNote($read, $limit, 'jobs');
         $table .= "\n\n--- JSON Data ---\n" . json_encode(['total' => count($jobs), 'jobs' => $jobs], JSON_PRETTY_PRINT);
         return Response::text($table);
     }

@@ -19,6 +19,7 @@ Lists and analyzes HTTP requests recorded by Telescope.
 | `path` | string | — | Filter by request path |
 | `include_related` | boolean | true | Include summary of related entries (logs, queries, exceptions, etc.) |
 | `include_queries` | boolean | false | Include detailed queries associated with this request (max 10) |
+| `before` | integer | — | Only requests recorded before this sequence number, the cursor Telescope's dashboard uses to load older entries. Filters read 100 requests at a time; when a filtered search reads all 100, the result gives the number to pass here to keep searching |
 
 **When to use:** Investigating HTTP traffic, finding specific endpoints, understanding request lifecycle.
 
@@ -37,6 +38,7 @@ Lists and analyzes log entries recorded by Telescope.
 | `limit` | integer | 50 | Maximum number of log entries to return |
 | `level` | string | — | Filter by log level. Enum: `debug`, `info`, `notice`, `warning`, `error`, `critical`, `alert`, `emergency` |
 | `message` | string | — | Filter by log message content (case-insensitive partial match) |
+| `before` | integer | — | Only log entries recorded before this sequence number, the cursor Telescope's dashboard uses to load older entries. Filters read 100 log entries at a time; when a filtered search reads all 100, the result gives the number to pass here to keep searching. Can't be combined with `request_id` |
 
 **When to use:** Reviewing application log output, filtering by severity, finding logs from a specific request.
 
@@ -71,6 +73,7 @@ Lists and analyzes database queries recorded by Telescope.
 | `request_id` | string | — | Filter queries by a specific request ID |
 | `limit` | integer | 50 | Maximum number of queries to return |
 | `slow` | boolean | false | Filter only slow queries (>100ms) |
+| `before` | integer | — | Only queries recorded before this sequence number, the cursor Telescope's dashboard uses to load older entries. `slow` reads up to 1,000 queries at a time; when that window is full, the result gives the number to pass here to keep searching. Can't be combined with `path` or `request_id` |
 
 **Priority:** `path` > `request_id` > generic list.
 
@@ -112,6 +115,7 @@ Lists and analyzes cache operations recorded by Telescope.
 | `limit` | integer | 50 | Maximum number of cache operations to return |
 | `operation` | string | — | Filter by operation type. Enum: `hit`, `miss`, `set`, `forget` |
 | `key` | string | — | Filter by cache key (partial match) |
+| `before` | integer | — | Only cache operations recorded before this sequence number, the cursor Telescope's dashboard uses to load older entries. Filters read 100 cache operations at a time; when a filtered search reads all 100, the result gives the number to pass here to keep searching. Can't be combined with `request_id` |
 
 **When to use:** Auditing cache hit/miss ratios, debugging cache invalidation, understanding cache usage per request.
 
@@ -198,6 +202,7 @@ Lists and analyzes outgoing HTTP requests made by Laravel's HTTP client.
 | `method` | string | — | Filter by HTTP method (GET, POST, etc.) |
 | `status` | integer | — | Filter by HTTP status code |
 | `url` | string | — | Filter by URL (partial match) |
+| `before` | integer | — | Only requests recorded before this sequence number, the cursor Telescope's dashboard uses to load older entries. Filters read 100 requests at a time; when a filtered search reads all 100, the result gives the number to pass here to keep searching |
 
 **When to use:** Debugging third-party API calls, monitoring outgoing HTTP traffic, checking response times.
 
@@ -217,6 +222,7 @@ Lists and analyzes queued job executions recorded by Telescope.
 | `limit` | integer | 50 | Maximum number of jobs to return |
 | `status` | string | — | Filter by status: `pending`, `processed`, `failed` |
 | `queue` | string | — | Filter by specific queue name |
+| `before` | integer | — | Only jobs recorded before this sequence number, the cursor Telescope's dashboard uses to load older entries. Filters read 100 jobs at a time; when a filtered search reads all 100, the result gives the number to pass here to keep searching |
 
 **When to use:** Monitoring job processing, debugging job failures, checking queue health.
 

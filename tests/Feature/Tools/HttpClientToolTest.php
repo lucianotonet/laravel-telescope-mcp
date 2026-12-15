@@ -253,3 +253,103 @@ test('http client tool filters by status 0 for failed connections', function () 
     expect($text)->not->toContain('http-2');
     expect($text)->not->toContain('http-3');
 });
+
+test('http client tool reads requests recorded before the given sequence', function () {
+    $repository = Mockery::mock(EntriesRepository::class);
+    $repository->shouldReceive('get')
+        ->with(EntryType::CLIENT_REQUEST, Mockery::on(fn(EntryQueryOptions $options) => $options->beforeSequence === 50))
+        ->once()
+        ->andReturn(collect([
+            new EntryResult('http-49', 49, 'batch-49', 'client_request', null, [
+                'method' => 'GET',
+                'uri' => 'https://api.example.com/items/49',
+                'response_status' => 200,
+            ], now(), []),
+        ]));
+
+    $tool = new HttpClientTool();
+    $response = $tool->handle(new Request(['before' => 50]), $repository);
+
+    expect($response->content()->toArray()['text'] ?? '')->toContain('http-49');
+});
+
+test('http client tool gives the sequence to carry on from when a filter reads 100 requests', function () {
+    $entries = collect(range(100, 1))->map(fn(int $i) => new EntryResult("http-{$i}", $i, "batch-{$i}", 'client_request', null, [
+        'method' => 'GET',
+        'uri' => "https://api.example.com/items/{$i}",
+        'response_status' => 200,
+    ], now(), []));
+
+    $repository = Mockery::mock(EntriesRepository::class);
+    $repository->shouldReceive('get')
+        ->with(EntryType::CLIENT_REQUEST, Mockery::type(EntryQueryOptions::class))
+        ->once()
+        ->andReturn($entries);
+
+    $tool = new HttpClientTool();
+    $response = $tool->handle(new Request(['method' => 'POST']), $repository);
+
+    expect($response->content()->toArray()['text'] ?? '')->toContain('Pass before: 1 to search further back');
+});
+
+test('http client tool does not offer to carry on when a filter reads fewer than 100 requests', function () {
+    $entries = collect(range(3, 1))->map(fn(int $i) => new EntryResult("http-{$i}", $i, "batch-{$i}", 'client_request', null, [
+        'method' => 'GET',
+        'uri' => "https://api.example.com/items/{$i}",
+        'response_status' => 200,
+    ], now(), []));
+
+    $repository = Mockery::mock(EntriesRepository::class);
+    $repository->shouldReceive('get')
+        ->with(EntryType::CLIENT_REQUEST, Mockery::type(EntryQueryOptions::class))
+        ->once()
+        ->andReturn($entries);
+
+    $tool = new HttpClientTool();
+    $response = $tool->handle(new Request(['method' => 'POST']), $repository);
+
+    expect($response->content()->toArray()['text'] ?? '')->not->toContain('Pass before');
+});
+
+test('http client tool reads nothing for before 0 rather than the latest requests', function () {
+    $repository = Mockery::mock(EntriesRepository::class);
+    $repository->shouldReceive('get')
+        ->with(EntryType::CLIENT_REQUEST, Mockery::on(fn(EntryQueryOptions $options) => $options->beforeSequence === 1))
+        ->once()
+        ->andReturn(collect([]));
+
+    $tool = new HttpClientTool();
+    $response = $tool->handle(new Request(['before' => 0]), $repository);
+
+    expect($response->content()->toArray()['text'] ?? '')->toContain('"total": 0');
+});
+
+test('http client tool carries on from the last match shown when more match than the limit', function () {
+    $entries = collect(range(3, 1))->map(fn(int $i) => new EntryResult("client_request-{$i}", $i, "batch-{$i}", 'client_request', null, ['method' => 'GET', 'uri' => "https://api.example.com/items/{$i}", 'response_status' => 200], now(), []));
+
+    $repository = Mockery::mock(EntriesRepository::class);
+    $repository->shouldReceive('get')
+        ->with(EntryType::CLIENT_REQUEST, Mockery::type(EntryQueryOptions::class))
+        ->once()
+        ->andReturn($entries);
+
+    $tool = new HttpClientTool();
+    $text = $tool->handle(new Request(['status' => 200, 'limit' => 2]), $repository)->content()->toArray()['text'] ?? '';
+
+    expect($text)->toContain('Showing the first 2 matching requests')->toContain('Pass before: 2 to search further back');
+});
+
+test('http client tool carries on from the 50th match when all 100 requests read match the filter', function () {
+    $entries = collect(range(200, 101))->map(fn(int $i) => new EntryResult("client_request-{$i}", $i, "batch-{$i}", 'client_request', null, ['method' => 'GET', 'uri' => "https://api.example.com/items/{$i}", 'response_status' => 200], now(), []));
+
+    $repository = Mockery::mock(EntriesRepository::class);
+    $repository->shouldReceive('get')
+        ->with(EntryType::CLIENT_REQUEST, Mockery::type(EntryQueryOptions::class))
+        ->once()
+        ->andReturn($entries);
+
+    $tool = new HttpClientTool();
+    $text = $tool->handle(new Request(['status' => 200]), $repository)->content()->toArray()['text'] ?? '';
+
+    expect($text)->toContain('"total": 50')->toContain('Pass before: 151 to search further back');
+});
