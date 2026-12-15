@@ -338,3 +338,18 @@ test('http client tool carries on from the last match shown when more match than
 
     expect($text)->toContain('Showing the first 2 matching requests')->toContain('Pass before: 2 to search further back');
 });
+
+test('http client tool carries on from the 50th match when all 100 requests read match the filter', function () {
+    $entries = collect(range(200, 101))->map(fn(int $i) => new EntryResult("client_request-{$i}", $i, "batch-{$i}", 'client_request', null, ['method' => 'GET', 'uri' => "https://api.example.com/items/{$i}", 'response_status' => 200], now(), []));
+
+    $repository = Mockery::mock(EntriesRepository::class);
+    $repository->shouldReceive('get')
+        ->with(EntryType::CLIENT_REQUEST, Mockery::type(EntryQueryOptions::class))
+        ->once()
+        ->andReturn($entries);
+
+    $tool = new HttpClientTool();
+    $text = $tool->handle(new Request(['status' => 200]), $repository)->content()->toArray()['text'] ?? '';
+
+    expect($text)->toContain('"total": 50')->toContain('Pass before: 151 to search further back');
+});
