@@ -5,7 +5,13 @@ All notable changes to `laravel-telescope-mcp` will be documented in this file.
 ## [Unreleased]
 
 ### Changed
-- README: document that Telescope ≥ 5.29 requires Laravel 12+ (dependency floor bump in [laravel/telescope#1789](https://github.com/laravel/telescope/pull/1789)). Laravel 11 continues to work with Telescope ≤ 5.28 via Composer resolution; package constraints remain `laravel/framework: ^11|^12|^13` and `laravel/telescope: ^5.0`.
+- README: document that Telescope ≥ 5.29 requires Laravel 12+ (dependency floor bump in [laravel/telescope#1789](https://github.com/laravel/telescope/pull/1789)). Laravel 11 continues to work with Telescope ≤ 5.28 via Composer resolution; package constraints remain `laravel/framework: ^11|^12|^13` and `laravel/telescope: ^5.0`. (#31)
+- Tag-based list filters that could never match are gone from the remaining tools — `batches` (`status`, `name`), `commands` (`command`, `status`), `gates` (`ability`, `result`), `redis` (`command`), `notifications` (`channel`, `status`), `events` (`name`), `models` (`action`, `model`) and `mail` (`subject`) now filter on entry content in memory, the same pattern as #13/#30/#32, with the shared 100-entry window, `before` paging and carry-on hints. `mail`'s `to` stays on its indexed tag via a new `readEntries()` parameter. `batches` derives the status from counters and timestamps (`pending`, `processing`, `finished`, `failed`, `cancelled`), and `failedJobs` is now counted the way Laravel does — inside `pendingJobs`. (`dumps` `file`/`line` filters were removed: Telescope records no file/line for dumps.) Thanks @jdharding92 (#35).
+
+### Fixed
+- `gates` tool showed `Allowed` for Telescope's string `denied` result (truthy string), both in the list and detail views. (#35)
+- Batch details view errored on a batch with failed jobs: `failedJobs` is a count in the entry content, not a list to iterate. (#35)
+- `limit: 0` no longer lets the carry-on note advance the cursor past matches that were never displayed. (#35)
 
 ## [1.3.0] - 2026-12-15
 
