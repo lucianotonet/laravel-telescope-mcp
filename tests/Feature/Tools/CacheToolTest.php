@@ -238,3 +238,14 @@ test('cache tool carries on from the last match shown when more match than the l
 
     expect($text)->toContain('Showing the first 2 matching cache operations')->toContain('Pass before: 2 to search further back');
 });
+
+test('cache tool refuses before with request_id rather than ignoring it', function () {
+    $repository = Mockery::mock(EntriesRepository::class);
+    $repository->shouldNotReceive('get');
+
+    $tool = new CacheTool();
+    $response = $tool->handle(new Request(['request_id' => 'batch-1', 'before' => 50]), $repository);
+
+    expect($response->isError())->toBeTrue();
+    expect($response->content()->toArray()['text'] ?? '')->toContain("before can't be combined with request_id");
+});

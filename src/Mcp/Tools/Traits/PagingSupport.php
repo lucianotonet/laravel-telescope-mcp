@@ -3,6 +3,7 @@
 namespace LucianoTonet\TelescopeMcp\Mcp\Tools\Traits;
 
 use Laravel\Mcp\Request;
+use Laravel\Mcp\Response;
 use Laravel\Telescope\Contracts\EntriesRepository;
 use Laravel\Telescope\Storage\EntryQueryOptions;
 use LucianoTonet\TelescopeMcp\Support\DateFormatter;
@@ -52,6 +53,17 @@ trait PagingSupport
             'filtered' => $filter !== null,
             'empty' => empty($results),
         ];
+    }
+
+    /**
+     * Refuse `before` alongside a parameter that lists one request's entries,
+     * which it doesn't page, rather than ignore it.
+     */
+    protected function refuseBeforeWith(Request $request, string $parameter): ?Response
+    {
+        return $request->get('before') !== null
+            ? Response::error("Error: before can't be combined with {$parameter}.")
+            : null;
     }
 
     /**

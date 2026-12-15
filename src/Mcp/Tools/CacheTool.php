@@ -31,7 +31,8 @@ class CacheTool extends Tool
                 return $this->getCacheDetails($id, $repository);
             }
             if ($requestId = $request->get('request_id')) {
-                return $this->listCacheForRequest($requestId, $request, $repository);
+                return $this->refuseBeforeWith($request, 'request_id')
+                    ?? $this->listCacheForRequest($requestId, $request, $repository);
             }
             return $this->listCache($request, $repository);
         } catch (\Exception $e) {
@@ -47,7 +48,7 @@ class CacheTool extends Tool
             'limit' => $schema->integer()->default(50)->description('Maximum number of cache operations to return'),
             'operation' => $schema->string()->enum(['hit', 'miss', 'set', 'forget'])->description('Filter by operation type, within 100 cache operations at a time (see before)'),
             'key' => $schema->string()->description('Filter by cache key (partial match), within 100 cache operations at a time (see before)'),
-            'before' => $schema->integer()->description('Only cache operations recorded before this sequence number, the cursor Telescope\'s dashboard uses to load older entries. A filtered search that reads 100 cache operations gives the number to pass here to keep searching'),
+            'before' => $schema->integer()->description('Only cache operations recorded before this sequence number, the cursor Telescope\'s dashboard uses to load older entries. A filtered search that reads 100 cache operations gives the number to pass here to keep searching. Can\'t be combined with request_id'),
         ];
     }
 
