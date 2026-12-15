@@ -364,3 +364,22 @@ test('http client tool refuses a negative limit rather than dropping matches fro
     expect($response->isError())->toBeTrue();
     expect($response->content()->toArray()['text'] ?? '')->toContain('limit must be 0 or more');
 });
+
+test('http client tool gives no carry-on cursor when a limit of 0 shows nothing', function () {
+    $entries = collect(range(100, 1))->map(fn(int $i) => new EntryResult("http-{$i}", $i, "batch-{$i}", 'client_request', null, [
+        'method' => 'GET',
+        'uri' => "https://api.example.com/items/{$i}",
+        'response_status' => 200,
+    ], now(), []));
+
+    $repository = Mockery::mock(EntriesRepository::class);
+    $repository->shouldReceive('get')
+        ->with(EntryType::CLIENT_REQUEST, Mockery::type(EntryQueryOptions::class))
+        ->once()
+        ->andReturn($entries);
+
+    $tool = new HttpClientTool();
+    $text = $tool->handle(new Request(['method' => 'GET', 'limit' => 0]), $repository)->content()->toArray()['text'] ?? '';
+
+    expect($text)->toContain('"total": 0')->not->toContain('Pass before');
+});

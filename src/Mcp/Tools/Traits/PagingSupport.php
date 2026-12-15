@@ -92,7 +92,11 @@ trait PagingSupport
      */
     protected function carryOnNote(array $read, int $limit, string $noun): string
     {
-        if ($limit > 0 && count($read['matches']) > $limit) {
+        if ($limit <= 0) {
+            return '';
+        }
+
+        if (count($read['matches']) > $limit) {
             $from = $read['matches'][$limit - 1];
             $note = "Showing the first {$limit} matching {$noun}";
         } elseif ($read['filtered'] && $read['full'] && $read['last'] !== null) {
