@@ -24,9 +24,9 @@ If tools return errors, verify:
 | Tool | Description | Key Parameters |
 |------|-------------|----------------|
 | `requests` | HTTP requests recorded by Telescope | `method`, `status`, `path`, `include_related`, `include_queries`, `before` |
-| `logs` | Application log entries | `level` (debug/info/notice/warning/error/critical/alert/emergency), `message` |
+| `logs` | Application log entries | `level` (debug/info/notice/warning/error/critical/alert/emergency), `message`, `before` |
 | `exceptions` | Application exceptions with stack traces | `request_id` |
-| `queries` | Database queries with timing | `slow` (>100ms filter), `path`, `request_id` |
+| `queries` | Database queries with timing | `slow` (>100ms filter), `path`, `request_id`, `before` |
 | `jobs` | Queued job executions | `status` (pending/processed/failed), `queue`, `before` |
 | `cache` | Cache operations | `operation` (hit/miss/set/forget), `key`, `before` |
 | `commands` | Artisan command executions | `command`, `status` (success/error) |

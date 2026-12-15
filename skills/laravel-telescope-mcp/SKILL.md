@@ -67,13 +67,13 @@ Only proceed with tool-driven analysis after installation/configuration is compl
 
 ### Request and performance analysis
 - `requests`: `method`, `status`, `path`, `include_related`, `include_queries`, `before`.
-- `queries`: `request_id`, `path`, `slow`.
+- `queries`: `request_id`, `path`, `slow`, `before`.
 - `views`: `request_id`.
 - `http-client`: `method`, `status`, `url`, `before`.
 
 ### Errors and diagnostics
 - `exceptions`: `request_id`.
-- `logs`: `request_id`, `level`, `message`.
+- `logs`: `request_id`, `level`, `message`, `before`.
 - `dumps`: `file`, `line`.
 
 ### Queue and background processing

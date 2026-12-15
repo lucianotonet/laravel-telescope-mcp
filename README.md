@@ -330,8 +330,8 @@ All 19 MCP tools are fully operational and provide structured responses with bot
 | ---- | ------ | ----------- | -------------- |
 | **Requests** | ✅ | Records incoming HTTP requests | `id`, `limit`, `method`, `status`, `path`, `before` |
 | **Exceptions** | ✅ | Tracks application errors with stack traces | `id`, `limit` |
-| **Queries** | ✅ | Monitors database queries with performance metrics | `id`, `limit`, `slow` (boolean) |
-| **Logs** | ✅ | Records application logs with filtering | `id`, `limit`, `level`, `message` |
+| **Queries** | ✅ | Monitors database queries with performance metrics | `id`, `limit`, `slow` (boolean), `before` |
+| **Logs** | ✅ | Records application logs with filtering | `id`, `limit`, `level`, `message`, `before` |
 | **HTTP Client** | ✅ | Monitors outgoing HTTP requests | `id`, `limit`, `method`, `status`, `url`, `before` |
 | **Mail** | ✅ | Monitors email operations | `id`, `limit`, `to`, `subject` |
 | **Notifications** | ✅ | Records notification dispatches | `id`, `limit`, `channel`, `status` |
