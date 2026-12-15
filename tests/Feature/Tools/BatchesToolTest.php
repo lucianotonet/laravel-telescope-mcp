@@ -234,3 +234,18 @@ test('batches tool refuses a negative limit rather than dropping matches from th
     expect($response->isError())->toBeTrue();
     expect($response->content()->toArray()['text'] ?? '')->toContain('limit must be 0 or more');
 });
+
+test('batches tool counts a failed job as not finished rather than finished minus one', function () {
+    $entry = new EntryResult('batch-a', 1, 'batch-a', 'batch', null, ['id' => 'batch-a', 'name' => 'A', 'totalJobs' => 1, 'pendingJobs' => 1, 'failedJobs' => 1], now(), []);
+
+    $repository = Mockery::mock(EntriesRepository::class);
+    $repository->shouldReceive('get')->once()->andReturn(collect([$entry]));
+    $repository->shouldReceive('find')->with('batch-a')->once()->andReturn($entry);
+
+    $tool = new BatchesTool();
+    $list = $tool->handle(new Request([]), $repository)->content()->toArray()['text'] ?? '';
+    $details = $tool->handle(new Request(['id' => 'batch-a']), $repository)->content()->toArray()['text'] ?? '';
+
+    expect($list)->toMatch('/^batch-a\s+A\s+FAILED \[!\]\s+1\s+0\s+1\s+1\s/m')->not->toMatch('/\s-1\s/');
+    expect($details)->toContain('Finished Jobs: 0')->not->toContain('Finished Jobs: -1');
+});

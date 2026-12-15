@@ -86,7 +86,8 @@ class BatchesTool extends Tool
             $totalJobs = $content['totalJobs'] ?? 0;
             $pendingJobs = $content['pendingJobs'] ?? 0;
             $failedJobs = $content['failedJobs'] ?? 0;
-            $finishedJobs = $totalJobs - $pendingJobs - $failedJobs;
+            // Laravel keeps failed jobs in pendingJobs, so finished is total minus pending.
+            $finishedJobs = $totalJobs - $pendingJobs;
 
             $batches[] = [
                 'id' => $entry->id,
@@ -202,7 +203,8 @@ class BatchesTool extends Tool
         $totalJobs = $content['totalJobs'] ?? 0;
         $pendingJobs = $content['pendingJobs'] ?? 0;
         $failedJobs = $content['failedJobs'] ?? 0;
-        $finishedJobs = $totalJobs - $pendingJobs - $failedJobs;
+        // Laravel keeps failed jobs in pendingJobs, as Batch::processedJobs() counts them.
+        $finishedJobs = $totalJobs - $pendingJobs;
 
         $output .= "\nProgress:\n";
         $output .= "Total Jobs: {$totalJobs}\n";
@@ -222,7 +224,9 @@ class BatchesTool extends Tool
             $output .= "\nOptions:\n" . json_encode($content['options'], JSON_PRETTY_PRINT) . "\n";
         }
 
-        if ($failedJobs > 0 && !empty($content['failedJobs'])) {
+        // Telescope stores failedJobs as a count, so there is only a list to show
+        // when content holds one.
+        if ($failedJobs > 0 && is_array($content['failedJobs'] ?? null)) {
             $output .= "\nFailed Jobs:\n";
             foreach ($content['failedJobs'] as $job) {
                 $output .= "- Job: " . ($job['name'] ?? 'Unknown') . "\n";
