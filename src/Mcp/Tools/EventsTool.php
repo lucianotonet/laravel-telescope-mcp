@@ -55,7 +55,7 @@ class EventsTool extends Tool
 
     protected function listEvents(Request $request, EntriesRepository $repository): Response
     {
-        $limit = min($request->integer('limit', 50), 100);
+        $limit = $this->limitFrom($request);
         $nameFilter = $request->get('name');
 
         $filter = null;

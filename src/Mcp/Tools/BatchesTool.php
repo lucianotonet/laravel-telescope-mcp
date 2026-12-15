@@ -38,7 +38,7 @@ class BatchesTool extends Tool
         return [
             'id' => $schema->string()->description('ID of specific batch operation'),
             'limit' => $schema->integer()->default(50)->description('Maximum number of batch operations to return'),
-            'status' => $schema->string()->enum(['pending', 'processing', 'finished', 'failed'])->description('Filter by batch status, within 100 batches at a time (see before)'),
+            'status' => $schema->string()->enum(['processing', 'finished', 'failed', 'cancelled'])->description('Filter by batch status (derived from counters and timestamps when the entry has no status), within 100 batches at a time (see before)'),
             'name' => $schema->string()->description('Filter by batch name (partial match), within 100 batches at a time (see before)'),
             'before' => $schema->integer()->description('Only batches recorded before this sequence number, the cursor Telescope\'s dashboard uses to load older entries. A filtered search that reads 100 batches gives the number to pass here to keep searching'),
         ];
@@ -46,7 +46,7 @@ class BatchesTool extends Tool
 
     protected function listBatches(Request $request, EntriesRepository $repository): Response
     {
-        $limit = min($request->integer('limit', 50), 100);
+        $limit = $this->limitFrom($request);
         $statusFilter = $request->get('status');
         $nameFilter = $request->get('name');
 

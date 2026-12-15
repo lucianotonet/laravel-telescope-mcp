@@ -42,7 +42,7 @@ class MailTool extends Tool
         return [
             'id' => $schema->string()->description('ID of specific email'),
             'limit' => $schema->integer()->default(50)->description('Max emails'),
-            'to' => $schema->string()->description('Filter by recipient (partial match), within 100 emails at a time (see before)'),
+            'to' => $schema->string()->description('Filter by recipient address or name in to/cc/bcc (partial match), within 100 emails at a time (see before)'),
             'subject' => $schema->string()->description('Filter by subject (partial match), within 100 emails at a time (see before)'),
             'include_related' => $schema->boolean()->default(true),
             'before' => $schema->integer()->description('Only emails recorded before this sequence number, the cursor Telescope\'s dashboard uses to load older entries. A filtered search that reads 100 emails gives the number to pass here to keep searching'),
@@ -51,7 +51,7 @@ class MailTool extends Tool
 
     protected function listMails(Request $request, EntriesRepository $repository): Response
     {
-        $limit = min($request->integer('limit', 50), 100);
+        $limit = $this->limitFrom($request);
         $toFilter = $request->get('to');
         $subjectFilter = $request->get('subject');
 
@@ -65,9 +65,13 @@ class MailTool extends Tool
 
                 if ($toFilter !== null) {
                     $recipients = '';
-                    foreach ((array) ($content['to'] ?? []) as $key => $value) {
-                        $recipients .= ' ' . (is_string($key) ? $key : '')
-                            . ' ' . (is_array($value) ? implode(' ', array_map('strval', $value)) : (string) $value);
+                    // MailWatcher tags to/cc/bcc addresses, and the old tag
+                    // filter matched all three, so search cc and bcc too.
+                    foreach (['to', 'cc', 'bcc'] as $group) {
+                        foreach ((array) ($content[$group] ?? []) as $key => $value) {
+                            $recipients .= ' ' . (is_string($key) ? $key : '')
+                                . ' ' . (is_array($value) ? implode(' ', array_map('strval', $value)) : (string) $value);
+                        }
                     }
 
                     if (stripos($recipients, (string) $toFilter) === false) {

@@ -217,15 +217,16 @@ test('models tool gives the sequence to carry on from when a filter reads 100 op
     expect($response->content()->toArray()['text'] ?? '')->toContain('Searched 100 model operations')->toContain('Pass before: 1 to search further back');
 });
 
-test('models tool model filter matches full class or short name without tags', function () {
-    $comment = new EntryResult('model-1', 1, 'batch-1', 'model', null, ['action' => 'created', 'model' => 'App\Models\Comment'], now(), []);
-    $user = new EntryResult('model-2', 2, 'batch-2', 'model', null, ['action' => 'created', 'model' => 'App\Models\User'], now(), []);
+test('models tool model filter matches the full class, short name, or the class:key string Telescope records', function () {
+    $comment = new EntryResult('model-1', 1, 'batch-1', 'model', null, ['action' => 'created', 'model' => 'App\Models\Comment:5'], now(), []);
+    $user = new EntryResult('model-2', 2, 'batch-2', 'model', null, ['action' => 'created', 'model' => 'App\Models\User:9'], now(), []);
+    $pivot = new EntryResult('model-3', 3, 'batch-3', 'model', null, ['action' => 'created', 'model' => 'App\Models\RoleUser:1_2'], now(), []);
 
     $repository = Mockery::mock(EntriesRepository::class);
     $repository->shouldReceive('get')
         ->with(EntryType::MODEL, Mockery::type(EntryQueryOptions::class))
-        ->twice()
-        ->andReturn(collect([$comment, $user]));
+        ->times(4)
+        ->andReturn(collect([$comment, $user, $pivot]));
 
     $tool = new ModelsTool();
 
@@ -234,6 +235,12 @@ test('models tool model filter matches full class or short name without tags', f
 
     $byFullName = $tool->handle(new Request(['model' => 'app\models\comment']), $repository)->content()->toArray()['text'] ?? '';
     expect($byFullName)->toContain('model-1');
+
+    $byClassWithKey = $tool->handle(new Request(['model' => 'App\Models\User:9']), $repository)->content()->toArray()['text'] ?? '';
+    expect($byClassWithKey)->toContain('model-2');
+
+    $byShortPivot = $tool->handle(new Request(['model' => 'RoleUser']), $repository)->content()->toArray()['text'] ?? '';
+    expect($byShortPivot)->toContain('model-3');
 });
 
 test('models tool refuses before with request_id rather than ignoring it', function () {

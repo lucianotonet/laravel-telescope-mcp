@@ -64,7 +64,7 @@ class QueriesTool extends Tool
 
     protected function listQueries(Request $request, EntriesRepository $repository): Response
     {
-        $limit = min($request->integer('limit', 50), 100);
+        $limit = $this->limitFrom($request);
         $slow = $request->boolean('slow', false);
 
         $filter = null;

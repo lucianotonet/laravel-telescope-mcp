@@ -57,7 +57,7 @@ class LogsTool extends Tool
 
     protected function listLogs(Request $request, EntriesRepository $repository): Response
     {
-        $limit = min($request->integer('limit', 50), 100);
+        $limit = $this->limitFrom($request);
         $levelFilter = $request->get('level');
         $messageFilter = $request->get('message');
 

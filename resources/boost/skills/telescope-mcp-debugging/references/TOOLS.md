@@ -93,7 +93,7 @@ Lists and analyzes job batch operations recorded by Telescope.
 |-----------|------|---------|-------------|
 | `id` | string | — | ID of specific batch operation |
 | `limit` | integer | 50 | Maximum number of batch operations to return |
-| `status` | string | — | Filter by batch status. Enum: `pending`, `processing`, `finished`, `failed` (derived from counters/timestamps when the entry has no status). Reads 100 batches at a time |
+| `status` | string | — | Filter by batch status. Enum: `processing`, `finished`, `failed`, `cancelled` (derived from counters/timestamps when the entry has no status). Reads 100 batches at a time |
 | `name` | string | — | Filter by batch name (partial match). Reads 100 batches at a time |
 | `before` | integer | — | Only batches recorded before this sequence number, the cursor Telescope's dashboard uses to load older entries. A filtered search that reads 100 batches gives the number to pass here to keep searching |
 
@@ -242,7 +242,7 @@ Lists and analyzes emails sent, recorded by Telescope.
 |-----------|------|---------|-------------|
 | `id` | string | — | ID of specific email |
 | `limit` | integer | 50 | Maximum number of emails to return |
-| `to` | string | — | Filter by recipient address or name (partial match). Reads 100 emails at a time |
+| `to` | string | — | Filter by recipient address or name in to/cc/bcc (partial match). Reads 100 emails at a time |
 | `subject` | string | — | Filter by subject (partial match). Reads 100 emails at a time |
 | `include_related` | boolean | true | Include summary of related entries |
 | `before` | integer | — | Only emails recorded before this sequence number, the cursor Telescope's dashboard uses to load older entries. A filtered search that reads 100 emails gives the number to pass here to keep searching |

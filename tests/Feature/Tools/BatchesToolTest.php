@@ -186,15 +186,19 @@ test('batches tool carries on from the 50th match when all 100 batches read matc
 test('batches tool derives status from counters and timestamps for real entries', function () {
     $failed = new EntryResult('batch-1', 1, 'batch-1', 'batch', null, ['name' => 'FailedBatch', 'failedJobs' => 2, 'totalJobs' => 2], now(), []);
     $finished = new EntryResult('batch-2', 2, 'batch-2', 'batch', null, ['name' => 'FinishedBatch', 'finishedAt' => now()->toIso8601String(), 'totalJobs' => 2], now(), []);
+    $cancelled = new EntryResult('batch-3', 3, 'batch-3', 'batch', null, ['name' => 'CancelledBatch', 'cancelledAt' => now()->toIso8601String(), 'totalJobs' => 2], now(), []);
 
     $repository = Mockery::mock(EntriesRepository::class);
     $repository->shouldReceive('get')
         ->with(EntryType::BATCH, Mockery::type(EntryQueryOptions::class))
-        ->once()
-        ->andReturn(collect([$failed, $finished]));
+        ->times(2)
+        ->andReturn(collect([$failed, $finished, $cancelled]));
 
     $tool = new BatchesTool();
-    $text = $tool->handle(new Request(['status' => 'failed']), $repository)->content()->toArray()['text'] ?? '';
 
-    expect($text)->toContain('FailedBatch')->not->toContain('FinishedBatch');
+    $failedText = $tool->handle(new Request(['status' => 'failed']), $repository)->content()->toArray()['text'] ?? '';
+    expect($failedText)->toContain('FailedBatch')->not->toContain('FinishedBatch');
+
+    $cancelledText = $tool->handle(new Request(['status' => 'cancelled']), $repository)->content()->toArray()['text'] ?? '';
+    expect($cancelledText)->toContain('CancelledBatch')->not->toContain('FailedBatch');
 });

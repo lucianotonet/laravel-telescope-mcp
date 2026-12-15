@@ -46,7 +46,7 @@ class CommandsTool extends Tool
 
     protected function listCommands(Request $request, EntriesRepository $repository): Response
     {
-        $limit = min($request->integer('limit', 50), 100);
+        $limit = $this->limitFrom($request);
         $commandFilter = $request->get('command');
         $statusFilter = $request->get('status');
 

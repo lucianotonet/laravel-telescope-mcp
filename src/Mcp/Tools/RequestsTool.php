@@ -54,7 +54,7 @@ class RequestsTool extends Tool
 
     protected function listRequests(Request $request, EntriesRepository $repository): Response
     {
-        $limit = min($request->integer('limit', 50), 100);
+        $limit = $this->limitFrom($request);
         $methodFilter = $request->get('method');
         $statusFilter = $request->get('status');
         $pathFilter = $request->get('path');

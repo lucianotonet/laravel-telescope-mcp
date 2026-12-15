@@ -67,6 +67,16 @@ trait PagingSupport
     }
 
     /**
+     * The display limit, clamped to at least 1. A non-positive limit would
+     * hide every match while the carry-on note still advanced the cursor
+     * past them, so they could never be seen.
+     */
+    protected function limitFrom(Request $request, int $default = 50, int $max = 100): int
+    {
+        return max(1, min($request->integer('limit', $default), $max));
+    }
+
+    /**
      * Say where to carry on from when there may be more to see: the last match
      * shown when there were more than `limit`, or else the last entry read when
      * a filter read a full window.

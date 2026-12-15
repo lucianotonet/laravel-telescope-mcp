@@ -53,7 +53,7 @@ class NotificationsTool extends Tool
 
     protected function listNotifications(Request $request, EntriesRepository $repository): Response
     {
-        $limit = min($request->integer('limit', 50), 100);
+        $limit = $this->limitFrom($request);
         $channelFilter = $request->get('channel');
 
         $filter = null;

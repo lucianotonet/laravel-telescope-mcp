@@ -58,7 +58,7 @@ class ModelsTool extends Tool
 
     protected function listModelOperations(Request $request, EntriesRepository $repository): Response
     {
-        $limit = min($request->integer('limit', 50), 100);
+        $limit = $this->limitFrom($request);
         $actionFilter = $request->get('action');
         $modelFilter = $request->get('model');
 
@@ -121,15 +121,27 @@ class ModelsTool extends Tool
     }
 
     /**
-     * Case-insensitive match on the full model class or its short name,
-     * so "User" matches "App\Models\User".
+     * Case-insensitive match on the model class or its short name, so "User"
+     * matches "App\Models\User". ModelWatcher records the model as
+     * "App\Models\User:42" (FormatModel::given), so strip the key first.
      */
-    protected function modelMatches(string $class, string $filter): bool
+    protected function modelMatches(string $model, string $filter): bool
     {
+        if (strcasecmp($model, $filter) === 0) {
+            return true;
+        }
+
+        $pos = strpos($model, ':');
+        $class = $pos === false ? $model : substr($model, 0, $pos);
+
+        if (strcasecmp($class, $filter) === 0) {
+            return true;
+        }
+
         $pos = strrpos($class, '\\');
         $short = $pos === false ? $class : substr($class, $pos + 1);
 
-        return strcasecmp($class, $filter) === 0 || strcasecmp($short, $filter) === 0;
+        return strcasecmp($short, $filter) === 0;
     }
 
     protected function listModelsForRequest(string $requestId, Request $request, EntriesRepository $repository): Response

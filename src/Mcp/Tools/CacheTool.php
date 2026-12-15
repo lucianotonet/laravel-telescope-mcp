@@ -54,7 +54,7 @@ class CacheTool extends Tool
 
     protected function listCache(Request $request, EntriesRepository $repository): Response
     {
-        $limit = min($request->integer('limit', 50), 100);
+        $limit = $this->limitFrom($request);
         $operationFilter = $request->get('operation');
         $keyFilter = $request->get('key');
 

@@ -224,3 +224,33 @@ test('mail tool filters by recipient in the address to name map shape Telescope 
     $byName = $tool->handle(new Request(['to' => 'Jane']), $repository)->content()->toArray()['text'] ?? '';
     expect($byName)->toContain('mail-1');
 });
+
+test('mail tool to filter still finds recipients recorded only in cc or bcc', function () {
+    $entry = new EntryResult('mail-1', 1, 'batch-1', 'mail', null, ['subject' => 'S', 'to' => ['main@example.com' => 'Main'], 'cc' => ['cc@example.com' => 'Cc'], 'bcc' => ['bcc@example.com']], now(), []);
+
+    $repository = Mockery::mock(EntriesRepository::class);
+    $repository->shouldReceive('get')
+        ->with(EntryType::MAIL, Mockery::type(EntryQueryOptions::class))
+        ->once()
+        ->andReturn(collect([$entry]));
+
+    $tool = new MailTool();
+    $text = $tool->handle(new Request(['to' => 'cc@example.com']), $repository)->content()->toArray()['text'] ?? '';
+
+    expect($text)->toContain('mail-1');
+});
+
+test('mail tool treats a non positive limit as 1 so the cursor never skips matches', function () {
+    $entries = collect(range(100, 1))->map(fn(int $i) => new EntryResult("mail-{$i}", $i, "batch-{$i}", 'mail', null, ['subject' => "Email {$i}", 'to' => ['u@x.com']], now(), []));
+
+    $repository = Mockery::mock(EntriesRepository::class);
+    $repository->shouldReceive('get')
+        ->with(EntryType::MAIL, Mockery::type(EntryQueryOptions::class))
+        ->once()
+        ->andReturn($entries);
+
+    $tool = new MailTool();
+    $text = $tool->handle(new Request(['subject' => 'Email', 'limit' => 0]), $repository)->content()->toArray()['text'] ?? '';
+
+    expect($text)->toContain('mail-100')->not->toContain('mail-99')->toContain('Pass before: 100 to search further back');
+});
