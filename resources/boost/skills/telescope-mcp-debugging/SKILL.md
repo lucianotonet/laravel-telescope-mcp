@@ -23,19 +23,19 @@ If tools return errors, verify:
 
 | Tool | Description | Key Parameters |
 |------|-------------|----------------|
-| `requests` | HTTP requests recorded by Telescope | `method`, `status`, `path`, `include_related`, `include_queries` |
+| `requests` | HTTP requests recorded by Telescope | `method`, `status`, `path`, `include_related`, `include_queries`, `before` |
 | `logs` | Application log entries | `level` (debug/info/notice/warning/error/critical/alert/emergency), `message` |
 | `exceptions` | Application exceptions with stack traces | `request_id` |
 | `queries` | Database queries with timing | `slow` (>100ms filter), `path`, `request_id` |
-| `jobs` | Queued job executions | `status` (pending/processed/failed), `queue` |
-| `cache` | Cache operations | `operation` (hit/miss/set/forget), `key` |
+| `jobs` | Queued job executions | `status` (pending/processed/failed), `queue`, `before` |
+| `cache` | Cache operations | `operation` (hit/miss/set/forget), `key`, `before` |
 | `commands` | Artisan command executions | `command`, `status` (success/error) |
 | `events` | Application events and listeners | `name`, `request_id` |
 | `mail` | Sent emails | `to`, `subject` |
 | `notifications` | Sent notifications | `channel`, `status` (sent/failed) |
 | `models` | Eloquent model operations | `action` (created/updated/deleted), `model` |
 | `gates` | Authorization gate checks | `ability`, `result` (allowed/denied) |
-| `http-client` | Outgoing HTTP requests (Laravel HTTP client) | `method`, `status`, `url` |
+| `http-client` | Outgoing HTTP requests (Laravel HTTP client) | `method`, `status`, `url`, `before` |
 | `redis` | Redis command executions | `command` |
 | `schedule` | Scheduled task executions | — |
 | `views` | Rendered Blade views | `request_id` |
