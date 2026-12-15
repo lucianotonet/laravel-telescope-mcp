@@ -227,3 +227,69 @@ test('notifications tool includes related entries when include_related is true',
     expect($response->content()->toArray()['text'] ?? '')->toContain('Notification Details');
     expect($response->content()->toArray()['text'] ?? '')->toContain('Related Entries');
 });
+
+test('notifications tool filters by channel on entry content, not tags', function () {
+    $entries = collect([
+        new EntryResult('notification-1', 3, 'batch-1', 'notification', null, ['notification' => 'App\\Notifications\\Invoice', 'channel' => 'mail', 'notifiable' => 'App\\Models\\User:1', 'queued' => false], now(), []),
+        new EntryResult('notification-2', 2, 'batch-2', 'notification', null, ['notification' => 'App\\Notifications\\Invoice', 'channel' => 'database', 'notifiable' => 'App\\Models\\User:1', 'queued' => false], now(), []),
+        new EntryResult('notification-3', 1, 'batch-3', 'notification', null, ['notification' => 'App\\Notifications\\Reminder', 'channel' => 'MAIL', 'notifiable' => 'App\\Models\\User:2', 'queued' => false], now(), []),
+    ]);
+
+    $repository = Mockery::mock(EntriesRepository::class);
+    $repository->shouldReceive('get')
+        ->with(EntryType::NOTIFICATION, Mockery::on(fn(EntryQueryOptions $options) => $options->tag === null && $options->limit === 100))
+        ->once()
+        ->andReturn($entries);
+
+    $tool = new NotificationsTool();
+    $text = $tool->handle(new Request(['channel' => 'mail']), $repository)->content()->toArray()['text'] ?? '';
+
+    expect($text)->toContain('notification-1')->toContain('notification-3')->not->toContain('notification-2');
+});
+
+test('notifications tool carries on from the 50th match when all 100 notifications read match the filter', function () {
+    $entries = collect(range(200, 101))->map(fn(int $i) => new EntryResult("notification-{$i}", $i, "batch-{$i}", 'notification', null, ['notification' => 'App\\Notifications\\Invoice', 'channel' => 'mail', 'notifiable' => "App\\Models\\User:{$i}", 'queued' => false], now(), []));
+
+    $repository = Mockery::mock(EntriesRepository::class);
+    $repository->shouldReceive('get')
+        ->with(EntryType::NOTIFICATION, Mockery::type(EntryQueryOptions::class))
+        ->once()
+        ->andReturn($entries);
+
+    $tool = new NotificationsTool();
+    $text = $tool->handle(new Request(['channel' => 'mail']), $repository)->content()->toArray()['text'] ?? '';
+
+    expect($text)->toContain('Pass before: 151 to search further back');
+});
+
+test('notifications tool reads notifications recorded before the given sequence', function () {
+    $repository = Mockery::mock(EntriesRepository::class);
+    $repository->shouldReceive('get')
+        ->with(EntryType::NOTIFICATION, Mockery::on(fn(EntryQueryOptions $options) => $options->beforeSequence === 50))
+        ->once()
+        ->andReturn(collect([
+            new EntryResult('notification-49', 49, 'batch-49', 'notification', null, ['notification' => 'App\\Notifications\\Invoice', 'channel' => 'mail', 'notifiable' => "App\\Models\\User:49", 'queued' => false], now(), []),
+        ]));
+
+    $tool = new NotificationsTool();
+    $text = $tool->handle(new Request(['before' => 50]), $repository)->content()->toArray()['text'] ?? '';
+
+    expect($text)->toContain('notification-49');
+});
+
+test('notifications tool treats every recorded notification as sent', function () {
+    $entries = collect([
+        new EntryResult('notification-1', 2, 'batch-1', 'notification', null, ['notification' => 'App\\Notifications\\Invoice', 'channel' => 'mail', 'notifiable' => 'App\\Models\\User:1', 'queued' => false], now(), []),
+        new EntryResult('notification-2', 1, 'batch-2', 'notification', null, ['notification' => 'App\\Notifications\\Invoice', 'channel' => 'database', 'notifiable' => 'App\\Models\\User:1', 'queued' => false], now(), []),
+    ]);
+
+    $repository = Mockery::mock(EntriesRepository::class);
+    $repository->shouldReceive('get')->twice()->andReturn($entries);
+
+    $tool = new NotificationsTool();
+    $sent = $tool->handle(new Request(['status' => 'sent']), $repository)->content()->toArray()['text'] ?? '';
+    $failed = $tool->handle(new Request(['status' => 'failed']), $repository)->content()->toArray()['text'] ?? '';
+
+    expect($sent)->toContain('notification-1')->toContain('notification-2');
+    expect($failed)->toContain('"total": 0');
+});

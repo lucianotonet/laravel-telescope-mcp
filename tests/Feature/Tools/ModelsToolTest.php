@@ -186,3 +186,64 @@ test('models tool lists models for request when request_id is provided', functio
     expect($response)->toBeInstanceOf(Response::class);
     expect($response->content()->toArray()['text'] ?? '')->toContain('No model operations found for request');
 });
+
+test('models tool filters by action and model on entry content, not tags', function () {
+    $entries = collect([
+        new EntryResult('model-1', 4, 'batch-1', 'model', null, ['action' => 'deleted', 'model' => 'App\\Models\\User:1'], now(), []),
+        new EntryResult('model-2', 3, 'batch-2', 'model', null, ['action' => 'created', 'model' => 'App\\Models\\User:2'], now(), []),
+        new EntryResult('model-3', 2, 'batch-3', 'model', null, ['action' => 'deleted', 'model' => 'App\\Models\\Post:1'], now(), []),
+        new EntryResult('model-4', 1, 'batch-4', 'model', null, ['action' => 'deleted', 'model' => 'App\\Models\\User:3'], now(), []),
+    ]);
+
+    $repository = Mockery::mock(EntriesRepository::class);
+    $repository->shouldReceive('get')
+        ->with(EntryType::MODEL, Mockery::on(fn(EntryQueryOptions $options) => $options->tag === null && $options->limit === 100))
+        ->once()
+        ->andReturn($entries);
+
+    $tool = new ModelsTool();
+    $text = $tool->handle(new Request(['action' => 'Deleted', 'model' => 'models\\user']), $repository)->content()->toArray()['text'] ?? '';
+
+    expect($text)->toContain('model-1')->toContain('model-4')->not->toContain('model-2')->not->toContain('model-3');
+});
+
+test('models tool refuses before with request_id rather than ignoring it', function () {
+    $repository = Mockery::mock(EntriesRepository::class);
+    $repository->shouldNotReceive('get');
+
+    $tool = new ModelsTool();
+    $response = $tool->handle(new Request(['request_id' => 'batch-1', 'before' => 50]), $repository);
+
+    expect($response->isError())->toBeTrue();
+    expect($response->content()->toArray()['text'] ?? '')->toContain("before can't be combined with request_id");
+});
+
+test('models tool carries on from the 50th match when all 100 model operations read match the filter', function () {
+    $entries = collect(range(200, 101))->map(fn(int $i) => new EntryResult("model-{$i}", $i, "batch-{$i}", 'model', null, ['action' => 'updated', 'model' => "App\\Models\\Listing:{$i}"], now(), []));
+
+    $repository = Mockery::mock(EntriesRepository::class);
+    $repository->shouldReceive('get')
+        ->with(EntryType::MODEL, Mockery::type(EntryQueryOptions::class))
+        ->once()
+        ->andReturn($entries);
+
+    $tool = new ModelsTool();
+    $text = $tool->handle(new Request(['action' => 'updated']), $repository)->content()->toArray()['text'] ?? '';
+
+    expect($text)->toContain('Pass before: 151 to search further back');
+});
+
+test('models tool reads model operations recorded before the given sequence', function () {
+    $repository = Mockery::mock(EntriesRepository::class);
+    $repository->shouldReceive('get')
+        ->with(EntryType::MODEL, Mockery::on(fn(EntryQueryOptions $options) => $options->beforeSequence === 50))
+        ->once()
+        ->andReturn(collect([
+            new EntryResult('model-49', 49, 'batch-49', 'model', null, ['action' => 'updated', 'model' => "App\\Models\\Listing:49"], now(), []),
+        ]));
+
+    $tool = new ModelsTool();
+    $text = $tool->handle(new Request(['before' => 50]), $repository)->content()->toArray()['text'] ?? '';
+
+    expect($text)->toContain('model-49');
+});

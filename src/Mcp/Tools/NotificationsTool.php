@@ -8,8 +8,8 @@ use Laravel\Mcp\Response;
 use Laravel\Mcp\Server\Tool;
 use Laravel\Telescope\Contracts\EntriesRepository;
 use Laravel\Telescope\EntryType;
-use Laravel\Telescope\Storage\EntryQueryOptions;
 use LucianoTonet\TelescopeMcp\Mcp\Tools\Traits\BatchQuerySupport;
+use LucianoTonet\TelescopeMcp\Mcp\Tools\Traits\PagingSupport;
 use LucianoTonet\TelescopeMcp\Support\DateFormatter;
 
 /**
@@ -18,6 +18,7 @@ use LucianoTonet\TelescopeMcp\Support\DateFormatter;
 class NotificationsTool extends Tool
 {
     use BatchQuerySupport;
+    use PagingSupport;
 
     protected string $name = 'notifications';
     protected string $title = 'Telescope Notifications';
@@ -41,32 +42,46 @@ class NotificationsTool extends Tool
         return [
             'id' => $schema->string()->description('ID of specific notification'),
             'limit' => $schema->integer()->default(50)->description('Max notifications'),
-            'channel' => $schema->string()->description('Filter by channel (mail, database, etc.)'),
-            'status' => $schema->string()->description('Filter by status (sent, failed)'),
+            'channel' => $schema->string()->description('Filter by channel (mail, database, etc.), within 100 notifications at a time (see before)'),
+            'status' => $schema->string()->enum(['sent', 'failed'])->description('Filter by status. Telescope records only sent notifications, so sent matches every one and failed matches none'),
+            'before' => $schema->integer()->description('Only notifications recorded before this sequence number, the cursor Telescope\'s dashboard uses to load older entries. A filtered search that reads 100 notifications gives the number to pass here to keep searching'),
             'include_related' => $schema->boolean()->default(true),
         ];
     }
 
     protected function listNotifications(Request $request, EntriesRepository $repository): Response
     {
+        if ($refused = $this->refuseNegativeLimit($request)) {
+            return $refused;
+        }
+
         $limit = min($request->integer('limit', 50), 100);
-        $options = new EntryQueryOptions();
-        $options->limit($limit);
+        $channel = (string) $request->get('channel');
+        $status = (string) $request->get('status');
 
-        if ($channel = $request->get('channel')) {
-            $options->tag('channel:' . $channel);
-        }
-        if ($status = $request->get('status')) {
-            $options->tag('status:' . $status);
+        // NotificationWatcher tags entries with the notifiable, not the channel or
+        // status, so filter on the entry content instead.
+        $filter = null;
+        if ($channel !== '' || $status !== '') {
+            $filter = function ($entry) use ($channel, $status): bool {
+                $content = is_array($entry->content) ? $entry->content : [];
+
+                if ($channel !== '' && strcasecmp((string) ($content['channel'] ?? ''), $channel) !== 0) {
+                    return false;
+                }
+
+                // NotificationWatcher only records NotificationSent, so every entry was sent.
+                return $status === '' || strcasecmp($status, 'sent') === 0;
+            };
         }
 
-        $entries = $repository->get(EntryType::NOTIFICATION, $options);
-        if (empty($entries)) {
+        $read = $this->readEntries($repository, EntryType::NOTIFICATION, $request, $limit, $filter);
+        if ($read['empty']) {
             return Response::text("No notifications found.");
         }
 
         $notifications = [];
-        foreach ($entries as $entry) {
+        foreach (array_slice($read['matches'], 0, $limit) as $entry) {
             $content = is_array($entry->content) ? $entry->content : [];
             $notifications[] = [
                 'id' => $entry->id,
@@ -102,6 +117,7 @@ class NotificationsTool extends Tool
             );
         }
 
+        $table .= $this->carryOnNote($read, $limit, 'notifications');
         $table .= "\n\n--- JSON Data ---\n" . json_encode(['total' => count($notifications), 'notifications' => $notifications], JSON_PRETTY_PRINT);
         return Response::text($table);
     }

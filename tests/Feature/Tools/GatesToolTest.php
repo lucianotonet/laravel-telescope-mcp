@@ -146,3 +146,77 @@ test('gates tool shows denied status correctly', function () {
 
     expect($response->content()->toArray()['text'] ?? '')->toContain('Denied');
 });
+
+test('gates tool filters by ability and result on entry content, not tags', function () {
+    $entries = collect([
+        new EntryResult('gate-1', 3, 'batch-1', 'gate', null, ['ability' => 'update-post', 'result' => 'denied', 'arguments' => []], now(), []),
+        new EntryResult('gate-2', 2, 'batch-2', 'gate', null, ['ability' => 'update-post', 'result' => 'allowed', 'arguments' => []], now(), []),
+        new EntryResult('gate-3', 1, 'batch-3', 'gate', null, ['ability' => 'view-post', 'result' => 'denied', 'arguments' => []], now(), []),
+    ]);
+
+    $repository = Mockery::mock(EntriesRepository::class);
+    $repository->shouldReceive('get')
+        ->with(EntryType::GATE, Mockery::on(fn(EntryQueryOptions $options) => $options->tag === null && $options->limit === 100))
+        ->once()
+        ->andReturn($entries);
+
+    $tool = new GatesTool();
+    $text = $tool->handle(new Request(['ability' => 'Update-Post', 'result' => 'DENIED']), $repository)->content()->toArray()['text'] ?? '';
+
+    expect($text)->toContain('gate-1')->not->toContain('gate-2')->not->toContain('gate-3');
+});
+
+test('gates tool shows a denied check as denied', function () {
+    $repository = Mockery::mock(EntriesRepository::class);
+    $repository->shouldReceive('get')->once()->andReturn(collect([
+        new EntryResult('gate-1', 1, 'batch-1', 'gate', null, ['ability' => 'update-post', 'result' => 'denied', 'arguments' => []], now(), []),
+    ]));
+
+    $tool = new GatesTool();
+    $text = $tool->handle(new Request([]), $repository)->content()->toArray()['text'] ?? '';
+
+    expect($text)->toContain('"result": "Denied"')->not->toContain('"result": "Allowed"');
+});
+
+test('gates tool carries on from the 50th match when all 100 gate checks read match the filter', function () {
+    $entries = collect(range(200, 101))->map(fn(int $i) => new EntryResult("gate-{$i}", $i, "batch-{$i}", 'gate', null, ['ability' => 'view-post', 'result' => 'allowed', 'arguments' => []], now(), []));
+
+    $repository = Mockery::mock(EntriesRepository::class);
+    $repository->shouldReceive('get')
+        ->with(EntryType::GATE, Mockery::type(EntryQueryOptions::class))
+        ->once()
+        ->andReturn($entries);
+
+    $tool = new GatesTool();
+    $text = $tool->handle(new Request(['result' => 'allowed']), $repository)->content()->toArray()['text'] ?? '';
+
+    expect($text)->toContain('Pass before: 151 to search further back');
+});
+
+test('gates tool reads gate checks recorded before the given sequence', function () {
+    $repository = Mockery::mock(EntriesRepository::class);
+    $repository->shouldReceive('get')
+        ->with(EntryType::GATE, Mockery::on(fn(EntryQueryOptions $options) => $options->beforeSequence === 50))
+        ->once()
+        ->andReturn(collect([
+            new EntryResult('gate-49', 49, 'batch-49', 'gate', null, ['ability' => 'view-post', 'result' => 'allowed', 'arguments' => []], now(), []),
+        ]));
+
+    $tool = new GatesTool();
+    $text = $tool->handle(new Request(['before' => 50]), $repository)->content()->toArray()['text'] ?? '';
+
+    expect($text)->toContain('gate-49');
+});
+
+test('gates tool still accepts a limit of 0', function () {
+    $repository = Mockery::mock(EntriesRepository::class);
+    $repository->shouldReceive('get')->once()->andReturn(collect([
+        new EntryResult('gate-1', 1, 'batch-1', 'gate', null, ['ability' => 'view-post', 'result' => 'allowed', 'arguments' => []], now(), []),
+    ]));
+
+    $tool = new GatesTool();
+    $response = $tool->handle(new Request(['result' => 'allowed', 'limit' => 0]), $repository);
+
+    expect($response->isError())->toBeFalse();
+    expect($response->content()->toArray()['text'] ?? '')->toContain('"total": 0');
+});

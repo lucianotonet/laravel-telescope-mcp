@@ -122,3 +122,52 @@ test('redis tool filters by command', function () {
 
     expect($response->content()->toArray()['text'] ?? '')->toContain('DEL');
 });
+
+test('redis tool filters by the command name on entry content, not tags', function () {
+    $entries = collect([
+        new EntryResult('redis-1', 3, 'batch-1', 'redis', null, ['connection' => 'default', 'command' => 'del user:1', 'time' => '0.20'], now(), []),
+        new EntryResult('redis-2', 2, 'batch-2', 'redis', null, ['connection' => 'default', 'command' => 'get delayed:1', 'time' => '0.10'], now(), []),
+        new EntryResult('redis-3', 1, 'batch-3', 'redis', null, ['connection' => 'default', 'command' => 'DEL user:2', 'time' => '0.30'], now(), []),
+    ]);
+
+    $repository = Mockery::mock(EntriesRepository::class);
+    $repository->shouldReceive('get')
+        ->with(EntryType::REDIS, Mockery::on(fn(EntryQueryOptions $options) => $options->tag === null && $options->limit === 100))
+        ->once()
+        ->andReturn($entries);
+
+    $tool = new RedisTool();
+    $text = $tool->handle(new Request(['command' => 'del']), $repository)->content()->toArray()['text'] ?? '';
+
+    expect($text)->toContain('redis-1')->toContain('redis-3')->not->toContain('redis-2');
+});
+
+test('redis tool carries on from the 50th match when all 100 Redis operations read match the filter', function () {
+    $entries = collect(range(200, 101))->map(fn(int $i) => new EntryResult("redis-{$i}", $i, "batch-{$i}", 'redis', null, ['connection' => 'default', 'command' => "get key:{$i}", 'time' => '0.10'], now(), []));
+
+    $repository = Mockery::mock(EntriesRepository::class);
+    $repository->shouldReceive('get')
+        ->with(EntryType::REDIS, Mockery::type(EntryQueryOptions::class))
+        ->once()
+        ->andReturn($entries);
+
+    $tool = new RedisTool();
+    $text = $tool->handle(new Request(['command' => 'GET']), $repository)->content()->toArray()['text'] ?? '';
+
+    expect($text)->toContain('Pass before: 151 to search further back');
+});
+
+test('redis tool reads Redis operations recorded before the given sequence', function () {
+    $repository = Mockery::mock(EntriesRepository::class);
+    $repository->shouldReceive('get')
+        ->with(EntryType::REDIS, Mockery::on(fn(EntryQueryOptions $options) => $options->beforeSequence === 50))
+        ->once()
+        ->andReturn(collect([
+            new EntryResult('redis-49', 49, 'batch-49', 'redis', null, ['connection' => 'default', 'command' => "get key:49", 'time' => '0.10'], now(), []),
+        ]));
+
+    $tool = new RedisTool();
+    $text = $tool->handle(new Request(['before' => 50]), $repository)->content()->toArray()['text'] ?? '';
+
+    expect($text)->toContain('redis-49');
+});

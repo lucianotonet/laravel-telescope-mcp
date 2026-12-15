@@ -8,7 +8,7 @@ use Laravel\Mcp\Response;
 use Laravel\Mcp\Server\Tool;
 use Laravel\Telescope\Contracts\EntriesRepository;
 use Laravel\Telescope\EntryType;
-use Laravel\Telescope\Storage\EntryQueryOptions;
+use LucianoTonet\TelescopeMcp\Mcp\Tools\Traits\PagingSupport;
 use LucianoTonet\TelescopeMcp\Support\DateFormatter;
 
 /**
@@ -16,6 +16,8 @@ use LucianoTonet\TelescopeMcp\Support\DateFormatter;
  */
 class RedisTool extends Tool
 {
+    use PagingSupport;
+
     protected string $name = 'redis';
     protected string $title = 'Telescope Redis';
     protected string $description = 'Lists and analyzes Redis operations recorded by Telescope.';
@@ -37,27 +39,38 @@ class RedisTool extends Tool
         return [
             'id' => $schema->string()->description('ID of specific Redis operation'),
             'limit' => $schema->integer()->default(50)->description('Max operations'),
-            'command' => $schema->string()->description('Filter by Redis command (e.g., GET, SET, DEL)'),
+            'command' => $schema->string()->description('Filter by Redis command (e.g., GET, SET, DEL), within 100 operations at a time (see before)'),
+            'before' => $schema->integer()->description('Only Redis operations recorded before this sequence number, the cursor Telescope\'s dashboard uses to load older entries. A filtered search that reads 100 operations gives the number to pass here to keep searching'),
         ];
     }
 
     protected function listRedisOperations(Request $request, EntriesRepository $repository): Response
     {
-        $limit = min($request->integer('limit', 50), 100);
-        $options = new EntryQueryOptions();
-        $options->limit($limit);
-
-        if ($command = $request->get('command')) {
-            $options->tag('command:' . strtoupper($command));
+        if ($refused = $this->refuseNegativeLimit($request)) {
+            return $refused;
         }
 
-        $entries = $repository->get(EntryType::REDIS, $options);
-        if (empty($entries)) {
+        $limit = min($request->integer('limit', 50), 100);
+        $command = (string) $request->get('command');
+
+        // RedisWatcher records no tags. It stores the whole command line, so
+        // match the command name, its first word.
+        $filter = null;
+        if ($command !== '') {
+            $filter = function ($entry) use ($command): bool {
+                $content = is_array($entry->content) ? $entry->content : [];
+
+                return strcasecmp(strtok(trim((string) ($content['command'] ?? '')), ' ') ?: '', $command) === 0;
+            };
+        }
+
+        $read = $this->readEntries($repository, EntryType::REDIS, $request, $limit, $filter);
+        if ($read['empty']) {
             return Response::text("No Redis operations found.");
         }
 
         $operations = [];
-        foreach ($entries as $entry) {
+        foreach (array_slice($read['matches'], 0, $limit) as $entry) {
             $content = is_array($entry->content) ? $entry->content : [];
             $operations[] = [
                 'id' => $entry->id,
@@ -92,6 +105,7 @@ class RedisTool extends Tool
             );
         }
 
+        $table .= $this->carryOnNote($read, $limit, 'Redis operations');
         $table .= "\n\n--- JSON Data ---\n" . json_encode(['total' => count($operations), 'operations' => $operations], JSON_PRETTY_PRINT);
         return Response::text($table);
     }

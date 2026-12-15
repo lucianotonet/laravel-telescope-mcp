@@ -47,6 +47,10 @@ class JobsTool extends Tool
 
     protected function listJobs(Request $request, EntriesRepository $repository): Response
     {
+        if ($refused = $this->refuseNegativeLimit($request)) {
+            return $refused;
+        }
+
         $limit = min($request->integer('limit', 50), 100);
         $statusFilter = $request->get('status');
         $queueFilter = $request->get('queue');

@@ -161,3 +161,84 @@ test('mail tool handles include_related parameter', function () {
 
     expect($response->content()->toArray()['text'] ?? '')->toContain('Email Details');
 });
+
+test('mail tool keeps to on its recorded tag and matches subject on entry content', function () {
+    $entries = collect([
+        new EntryResult('mail-1', 2, 'batch-1', 'mail', null, ['mailable' => 'App\\Mail\\Invoice', 'subject' => 'Your invoice is ready', 'to' => ['jo@example.com' => 'Jo']], now(), []),
+        new EntryResult('mail-2', 1, 'batch-2', 'mail', null, ['mailable' => 'App\\Mail\\Welcome', 'subject' => 'Welcome aboard', 'to' => ['jo@example.com' => 'Jo']], now(), []),
+    ]);
+
+    $repository = Mockery::mock(EntriesRepository::class);
+    $repository->shouldReceive('get')
+        ->with(EntryType::MAIL, Mockery::on(fn(EntryQueryOptions $options) => $options->tag === 'jo@example.com' && $options->limit === 100))
+        ->once()
+        ->andReturn($entries);
+
+    $tool = new MailTool();
+    $text = $tool->handle(new Request(['to' => 'jo@example.com', 'subject' => 'INVOICE']), $repository)->content()->toArray()['text'] ?? '';
+
+    expect($text)->toContain('mail-1')->not->toContain('mail-2');
+});
+
+test('mail tool filters by subject alone without a tag', function () {
+    $entries = collect([
+        new EntryResult('mail-1', 2, 'batch-1', 'mail', null, ['mailable' => 'App\\Mail\\Invoice', 'subject' => 'Your invoice is ready', 'to' => ['jo@example.com' => 'Jo']], now(), []),
+        new EntryResult('mail-2', 1, 'batch-2', 'mail', null, ['mailable' => 'App\\Mail\\Welcome', 'subject' => 'Welcome aboard', 'to' => ['sam@example.com' => 'Sam']], now(), []),
+    ]);
+
+    $repository = Mockery::mock(EntriesRepository::class);
+    $repository->shouldReceive('get')
+        ->with(EntryType::MAIL, Mockery::on(fn(EntryQueryOptions $options) => $options->tag === null && $options->limit === 100))
+        ->once()
+        ->andReturn($entries);
+
+    $tool = new MailTool();
+    $text = $tool->handle(new Request(['subject' => 'welcome']), $repository)->content()->toArray()['text'] ?? '';
+
+    expect($text)->toContain('mail-2')->not->toContain('mail-1');
+});
+
+test('mail tool carries on from the 50th match when all 100 emails read match the filter', function () {
+    $entries = collect(range(200, 101))->map(fn(int $i) => new EntryResult("mail-{$i}", $i, "batch-{$i}", 'mail', null, ['mailable' => 'App\\Mail\\Invoice', 'subject' => "Invoice {$i}", 'to' => ['jo@example.com' => 'Jo']], now(), []));
+
+    $repository = Mockery::mock(EntriesRepository::class);
+    $repository->shouldReceive('get')
+        ->with(EntryType::MAIL, Mockery::type(EntryQueryOptions::class))
+        ->once()
+        ->andReturn($entries);
+
+    $tool = new MailTool();
+    $text = $tool->handle(new Request(['subject' => 'invoice']), $repository)->content()->toArray()['text'] ?? '';
+
+    expect($text)->toContain('Pass before: 151 to search further back');
+});
+
+test('mail tool reads emails recorded before the given sequence', function () {
+    $repository = Mockery::mock(EntriesRepository::class);
+    $repository->shouldReceive('get')
+        ->with(EntryType::MAIL, Mockery::on(fn(EntryQueryOptions $options) => $options->beforeSequence === 50))
+        ->once()
+        ->andReturn(collect([
+            new EntryResult('mail-49', 49, 'batch-49', 'mail', null, ['mailable' => 'App\\Mail\\Invoice', 'subject' => "Invoice 49", 'to' => ['jo@example.com' => 'Jo']], now(), []),
+        ]));
+
+    $tool = new MailTool();
+    $text = $tool->handle(new Request(['before' => 50]), $repository)->content()->toArray()['text'] ?? '';
+
+    expect($text)->toContain('mail-49');
+});
+
+test('mail tool gives the sequence to carry on from when to alone fills limit', function () {
+    $entries = collect(range(2, 1))->map(fn(int $i) => new EntryResult("mail-{$i}", $i, "batch-{$i}", 'mail', null, ['mailable' => 'App\\Mail\\Invoice', 'subject' => "Invoice {$i}", 'to' => ['jo@example.com' => 'Jo']], now(), []));
+
+    $repository = Mockery::mock(EntriesRepository::class);
+    $repository->shouldReceive('get')
+        ->with(EntryType::MAIL, Mockery::on(fn(EntryQueryOptions $options) => $options->tag === 'jo@example.com' && $options->limit === 2))
+        ->once()
+        ->andReturn($entries);
+
+    $tool = new MailTool();
+    $text = $tool->handle(new Request(['to' => 'jo@example.com', 'limit' => 2]), $repository)->content()->toArray()['text'] ?? '';
+
+    expect($text)->toContain('Pass before: 1 to search further back');
+});

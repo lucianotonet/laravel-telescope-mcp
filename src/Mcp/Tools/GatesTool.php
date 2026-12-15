@@ -8,7 +8,7 @@ use Laravel\Mcp\Response;
 use Laravel\Mcp\Server\Tool;
 use Laravel\Telescope\Contracts\EntriesRepository;
 use Laravel\Telescope\EntryType;
-use Laravel\Telescope\Storage\EntryQueryOptions;
+use LucianoTonet\TelescopeMcp\Mcp\Tools\Traits\PagingSupport;
 use LucianoTonet\TelescopeMcp\Support\DateFormatter;
 
 /**
@@ -16,6 +16,8 @@ use LucianoTonet\TelescopeMcp\Support\DateFormatter;
  */
 class GatesTool extends Tool
 {
+    use PagingSupport;
+
     protected string $name = 'gates';
     protected string $title = 'Telescope Gates';
     protected string $description = 'Lists and analyzes gate authorization checks recorded by Telescope.';
@@ -37,36 +39,48 @@ class GatesTool extends Tool
         return [
             'id' => $schema->string()->description('ID of specific gate check'),
             'limit' => $schema->integer()->default(50)->description('Max gate checks'),
-            'ability' => $schema->string()->description('Filter by gate ability name'),
-            'result' => $schema->string()->description('Filter by check result (allowed, denied)'),
+            'ability' => $schema->string()->description('Filter by gate ability name, within 100 gate checks at a time (see before)'),
+            'result' => $schema->string()->description('Filter by check result (allowed, denied), within 100 gate checks at a time (see before)'),
+            'before' => $schema->integer()->description('Only gate checks recorded before this sequence number, the cursor Telescope\'s dashboard uses to load older entries. A filtered search that reads 100 gate checks gives the number to pass here to keep searching'),
         ];
     }
 
     protected function listGateChecks(Request $request, EntriesRepository $repository): Response
     {
+        if ($refused = $this->refuseNegativeLimit($request)) {
+            return $refused;
+        }
+
         $limit = min($request->integer('limit', 50), 100);
-        $options = new EntryQueryOptions();
-        $options->limit($limit);
+        $ability = (string) $request->get('ability');
+        $result = (string) $request->get('result');
 
-        if ($ability = $request->get('ability')) {
-            $options->tag('ability:' . $ability);
-        }
-        if ($result = $request->get('result')) {
-            $options->tag('result:' . $result);
+        // GateWatcher records no tags, so filter on the entry content instead.
+        $filter = null;
+        if ($ability !== '' || $result !== '') {
+            $filter = function ($entry) use ($ability, $result): bool {
+                $content = is_array($entry->content) ? $entry->content : [];
+
+                if ($ability !== '' && strcasecmp((string) ($content['ability'] ?? ''), $ability) !== 0) {
+                    return false;
+                }
+
+                return $result === '' || strcasecmp($this->gateResult($content), $result) === 0;
+            };
         }
 
-        $entries = $repository->get(EntryType::GATE, $options);
-        if (empty($entries)) {
+        $read = $this->readEntries($repository, EntryType::GATE, $request, $limit, $filter);
+        if ($read['empty']) {
             return Response::text("No gate checks found.");
         }
 
         $checks = [];
-        foreach ($entries as $entry) {
+        foreach (array_slice($read['matches'], 0, $limit) as $entry) {
             $content = is_array($entry->content) ? $entry->content : [];
             $checks[] = [
                 'id' => $entry->id,
                 'ability' => $content['ability'] ?? 'Unknown',
-                'result' => isset($content['result']) && $content['result'] ? 'Allowed' : 'Denied',
+                'result' => ucfirst($this->gateResult($content)),
                 'user' => $content['user'] ?? 'Unknown',
                 'created_at' => DateFormatter::format($entry->createdAt),
             ];
@@ -94,8 +108,24 @@ class GatesTool extends Tool
             );
         }
 
+        $table .= $this->carryOnNote($read, $limit, 'gate checks');
         $table .= "\n\n--- JSON Data ---\n" . json_encode(['total' => count($checks), 'checks' => $checks], JSON_PRETTY_PRINT);
         return Response::text($table);
+    }
+
+    /**
+     * GateWatcher stores the result as the string "allowed" or "denied", so a
+     * truthy check read every denial as allowed.
+     */
+    protected function gateResult(array $content): string
+    {
+        $result = $content['result'] ?? null;
+
+        if (is_string($result)) {
+            return strtolower($result) === 'denied' ? 'denied' : 'allowed';
+        }
+
+        return $result ? 'allowed' : 'denied';
     }
 
     protected function getGateDetails(string $id, EntriesRepository $repository): Response
@@ -111,7 +141,7 @@ class GatesTool extends Tool
         $output = "Gate Check Details:\n\n";
         $output .= "ID: {$entry->id}\n";
         $output .= "Ability: " . ($content['ability'] ?? 'Unknown') . "\n";
-        $output .= "Result: " . (isset($content['result']) && $content['result'] ? 'Allowed' : 'Denied') . "\n";
+        $output .= "Result: " . ucfirst($this->gateResult($content)) . "\n";
         $output .= "User: " . ($content['user'] ?? 'Unknown') . "\n";
         $output .= "Created At: {$createdAt}\n\n";
 
@@ -126,7 +156,7 @@ class GatesTool extends Tool
         $jsonData = [
             'id' => $entry->id,
             'ability' => $content['ability'] ?? 'Unknown',
-            'result' => isset($content['result']) && $content['result'] ? 'Allowed' : 'Denied',
+            'result' => ucfirst($this->gateResult($content)),
             'user' => $content['user'] ?? 'Unknown',
             'created_at' => $createdAt,
         ];

@@ -29,18 +29,18 @@ If tools return errors, verify:
 | `queries` | Database queries with timing | `slow` (>100ms filter), `path`, `request_id`, `before` |
 | `jobs` | Queued job executions | `status` (pending/processed/failed), `queue`, `before` |
 | `cache` | Cache operations | `operation` (hit/miss/set/forget), `key`, `before` |
-| `commands` | Artisan command executions | `command`, `status` (success/error) |
-| `events` | Application events and listeners | `name`, `request_id` |
-| `mail` | Sent emails | `to`, `subject` |
-| `notifications` | Sent notifications | `channel`, `status` (sent/failed) |
-| `models` | Eloquent model operations | `action` (created/updated/deleted), `model` |
-| `gates` | Authorization gate checks | `ability`, `result` (allowed/denied) |
+| `commands` | Artisan command executions | `command`, `status` (success/error), `before` |
+| `events` | Application events and listeners | `name`, `request_id`, `before` |
+| `mail` | Sent emails | `to`, `subject`, `before` |
+| `notifications` | Sent notifications | `channel`, `status` (sent/failed), `before` |
+| `models` | Eloquent model operations | `action` (created/updated/deleted), `model`, `before` |
+| `gates` | Authorization gate checks | `ability`, `result` (allowed/denied), `before` |
 | `http-client` | Outgoing HTTP requests (Laravel HTTP client) | `method`, `status`, `url`, `before` |
-| `redis` | Redis command executions | `command` |
+| `redis` | Redis command executions | `command`, `before` |
 | `schedule` | Scheduled task executions | — |
 | `views` | Rendered Blade views | `request_id` |
-| `dumps` | Variable dumps (dd/dump) | `file`, `line` |
-| `batches` | Job batch operations | `status` (pending/processing/finished/failed), `name` |
+| `dumps` | Variable dumps (dd/dump) | — |
+| `batches` | Job batch operations | `status` (pending/processing/finished/failed/cancelled), `name`, `before` |
 
 ### Administrative Tools
 
