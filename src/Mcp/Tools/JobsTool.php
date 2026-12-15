@@ -40,8 +40,8 @@ class JobsTool extends Tool
         return [
             'id' => $schema->string()->description('ID of specific job'),
             'limit' => $schema->integer()->default(50)->description('Max jobs'),
-            'status' => $schema->string()->description('Filter by status (pending, processed, failed)'),
-            'queue' => $schema->string()->description('Filter by specific queue'),
+            'status' => $schema->string()->description('Filter by status (pending, processed, failed), within 100 jobs at a time (see before)'),
+            'queue' => $schema->string()->description('Filter by specific queue, within 100 jobs at a time (see before)'),
             'before' => $schema->integer()->description('Only jobs recorded before this sequence number, the cursor Telescope\'s dashboard uses to load older entries. A filtered search that reads 100 jobs gives the number to pass here to keep searching'),
         ];
     }

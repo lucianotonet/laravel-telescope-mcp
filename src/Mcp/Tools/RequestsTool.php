@@ -44,9 +44,9 @@ class RequestsTool extends Tool
         return [
             'id' => $schema->string()->description('ID of specific request'),
             'limit' => $schema->integer()->default(50)->description('Max requests'),
-            'method' => $schema->string()->description('Filter by HTTP method'),
-            'status' => $schema->integer()->description('Filter by status code'),
-            'path' => $schema->string()->description('Filter by path'),
+            'method' => $schema->string()->description('Filter by HTTP method, within 100 requests at a time (see before)'),
+            'status' => $schema->integer()->description('Filter by status code, within 100 requests at a time (see before)'),
+            'path' => $schema->string()->description('Filter by path, within 100 requests at a time (see before)'),
             'before' => $schema->integer()->description('Only requests recorded before this sequence number, the cursor Telescope\'s dashboard uses to load older entries. A filtered search that reads 100 requests gives the number to pass here to keep searching'),
             'include_related' => $schema->boolean()->default(true)->description('Include summary of related entries'),
             'include_queries' => $schema->boolean()->default(false)->description('Include detailed queries associated with this request'),
