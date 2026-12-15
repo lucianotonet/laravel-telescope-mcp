@@ -240,9 +240,9 @@ Lists and analyzes emails sent, recorded by Telescope.
 |-----------|------|---------|-------------|
 | `id` | string | — | ID of specific email |
 | `limit` | integer | 50 | Maximum number of emails to return |
-| `to` | string | — | Filter by recipient email address (to, cc or bcc, exact) |
+| `to` | string | — | Filter by recipient email address (to, cc or bcc, exact). On its own it reads `limit` emails at a time |
 | `subject` | string | — | Filter by subject (partial match) |
-| `before` | integer | — | Only emails recorded before this sequence number, the cursor Telescope's dashboard uses to load older entries. Filters read 100 emails at a time; when a filtered search reads all 100, the result gives the number to pass here to keep searching |
+| `before` | integer | — | Only emails recorded before this sequence number, the cursor Telescope's dashboard uses to load older entries. A `subject` search reads 100 emails at a time and a recipient-only search reads `limit`. When either reads a full window, the result gives the number to pass here to keep searching |
 | `include_related` | boolean | true | Include summary of related entries |
 
 **When to use:** Verifying emails were sent, debugging mail content, checking recipients.

@@ -42,9 +42,9 @@ class MailTool extends Tool
         return [
             'id' => $schema->string()->description('ID of specific email'),
             'limit' => $schema->integer()->default(50)->description('Max emails'),
-            'to' => $schema->string()->description('Filter by recipient email address (to, cc or bcc, exact)'),
+            'to' => $schema->string()->description('Filter by recipient email address (to, cc or bcc, exact). On its own it reads limit emails at a time (see before)'),
             'subject' => $schema->string()->description('Filter by subject (partial match), within 100 emails at a time (see before)'),
-            'before' => $schema->integer()->description('Only emails recorded before this sequence number, the cursor Telescope\'s dashboard uses to load older entries. A filtered search that reads 100 emails gives the number to pass here to keep searching'),
+            'before' => $schema->integer()->description('Only emails recorded before this sequence number, the cursor Telescope\'s dashboard uses to load older entries. A subject search reads 100 emails at a time and a recipient-only search reads limit. When either reads a full window, the result gives the number to pass here to keep searching'),
             'include_related' => $schema->boolean()->default(true),
         ];
     }
