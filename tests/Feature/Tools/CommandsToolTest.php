@@ -241,3 +241,69 @@ test('commands tool falls back to entry timestamp when content has no created_at
     expect($text)->toContain('test:command');
     expect($text)->not->toContain('Unknown');
 });
+
+test('commands tool filters by command and status on entry content, not tags', function () {
+    $entries = collect([
+        new EntryResult('command-1', 4, 'batch-1', 'command', null, ['command' => 'migrate', 'exit_code' => 1, 'arguments' => [], 'options' => []], now(), []),
+        new EntryResult('command-2', 3, 'batch-2', 'command', null, ['command' => 'migrate', 'exit_code' => 0, 'arguments' => [], 'options' => []], now(), []),
+        new EntryResult('command-3', 2, 'batch-3', 'command', null, ['command' => 'queue:work', 'exit_code' => 1, 'arguments' => [], 'options' => []], now(), []),
+    ]);
+
+    $repository = Mockery::mock(EntriesRepository::class);
+    $repository->shouldReceive('get')
+        ->with(EntryType::COMMAND, Mockery::on(fn(EntryQueryOptions $options) => $options->tag === null && $options->limit === 100))
+        ->once()
+        ->andReturn($entries);
+
+    $tool = new CommandsTool();
+    $text = $tool->handle(new Request(['command' => 'MIGR', 'status' => 'error']), $repository)->content()->toArray()['text'] ?? '';
+
+    expect($text)->toContain('command-1')->not->toContain('command-2')->not->toContain('command-3');
+});
+
+test('commands tool counts exit code 0 as success and a missing exit code as neither', function () {
+    $entries = collect([
+        new EntryResult('command-1', 2, 'batch-1', 'command', null, ['command' => 'about', 'exit_code' => 0, 'arguments' => [], 'options' => []], now(), []),
+        new EntryResult('command-2', 1, 'batch-2', 'command', null, ['command' => 'about', 'exit_code' => null, 'arguments' => [], 'options' => []], now(), []),
+    ]);
+
+    $repository = Mockery::mock(EntriesRepository::class);
+    $repository->shouldReceive('get')->twice()->andReturn($entries);
+
+    $tool = new CommandsTool();
+    $success = $tool->handle(new Request(['status' => 'success']), $repository)->content()->toArray()['text'] ?? '';
+    $error = $tool->handle(new Request(['status' => 'error']), $repository)->content()->toArray()['text'] ?? '';
+
+    expect($success)->toContain('command-1')->not->toContain('command-2');
+    expect($error)->not->toContain('command-1')->not->toContain('command-2');
+});
+
+test('commands tool carries on from the 50th match when all 100 command executions read match the filter', function () {
+    $entries = collect(range(200, 101))->map(fn(int $i) => new EntryResult("command-{$i}", $i, "batch-{$i}", 'command', null, ['command' => 'about', 'exit_code' => 0, 'arguments' => [], 'options' => []], now(), []));
+
+    $repository = Mockery::mock(EntriesRepository::class);
+    $repository->shouldReceive('get')
+        ->with(EntryType::COMMAND, Mockery::type(EntryQueryOptions::class))
+        ->once()
+        ->andReturn($entries);
+
+    $tool = new CommandsTool();
+    $text = $tool->handle(new Request(['command' => 'about']), $repository)->content()->toArray()['text'] ?? '';
+
+    expect($text)->toContain('Pass before: 151 to search further back');
+});
+
+test('commands tool reads command executions recorded before the given sequence', function () {
+    $repository = Mockery::mock(EntriesRepository::class);
+    $repository->shouldReceive('get')
+        ->with(EntryType::COMMAND, Mockery::on(fn(EntryQueryOptions $options) => $options->beforeSequence === 50))
+        ->once()
+        ->andReturn(collect([
+            new EntryResult('command-49', 49, 'batch-49', 'command', null, ['command' => 'about', 'exit_code' => 0, 'arguments' => [], 'options' => []], now(), []),
+        ]));
+
+    $tool = new CommandsTool();
+    $text = $tool->handle(new Request(['before' => 50]), $repository)->content()->toArray()['text'] ?? '';
+
+    expect($text)->toContain('command-49');
+});

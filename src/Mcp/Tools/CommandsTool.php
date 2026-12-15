@@ -8,7 +8,7 @@ use Laravel\Mcp\Response;
 use Laravel\Mcp\Server\Tool;
 use Laravel\Telescope\Contracts\EntriesRepository;
 use Laravel\Telescope\EntryType;
-use Laravel\Telescope\Storage\EntryQueryOptions;
+use LucianoTonet\TelescopeMcp\Mcp\Tools\Traits\PagingSupport;
 use LucianoTonet\TelescopeMcp\Support\DateFormatter;
 
 /**
@@ -16,6 +16,8 @@ use LucianoTonet\TelescopeMcp\Support\DateFormatter;
  */
 class CommandsTool extends Tool
 {
+    use PagingSupport;
+
     protected string $name = 'commands';
     protected string $title = 'Telescope Commands';
     protected string $description = 'Lists and analyzes command executions recorded by Telescope.';
@@ -37,31 +39,39 @@ class CommandsTool extends Tool
         return [
             'id' => $schema->string()->description('ID of specific command execution'),
             'limit' => $schema->integer()->default(50)->description('Maximum number of command executions to return'),
-            'command' => $schema->string()->description('Filter by command name'),
-            'status' => $schema->string()->enum(['success', 'error'])->description('Filter by execution status'),
+            'command' => $schema->string()->description('Filter by command name (partial match), within 100 command executions at a time (see before)'),
+            'status' => $schema->string()->enum(['success', 'error'])->description('Filter by execution status, from the exit code, within 100 command executions at a time (see before)'),
+            'before' => $schema->integer()->description('Only command executions recorded before this sequence number, the cursor Telescope\'s dashboard uses to load older entries. A filtered search that reads 100 command executions gives the number to pass here to keep searching'),
         ];
     }
 
     protected function listCommands(Request $request, EntriesRepository $repository): Response
     {
         $limit = min($request->integer('limit', 50), 100);
-        $options = new EntryQueryOptions();
-        $options->limit($limit);
+        $command = (string) $request->get('command');
+        $status = (string) $request->get('status');
 
-        if ($command = $request->get('command')) {
-            $options->tag('command:' . $command);
-        }
-        if ($status = $request->get('status')) {
-            $options->tag('status:' . $status);
+        // CommandWatcher records no tags, so filter on the entry content instead.
+        $filter = null;
+        if ($command !== '' || $status !== '') {
+            $filter = function ($entry) use ($command, $status): bool {
+                $content = is_array($entry->content) ? $entry->content : [];
+
+                if ($command !== '' && stripos((string) ($content['command'] ?? ''), $command) === false) {
+                    return false;
+                }
+
+                return $status === '' || strtolower($status) === $this->commandStatus($content['exit_code'] ?? null);
+            };
         }
 
-        $entries = $repository->get(EntryType::COMMAND, $options);
-        if (empty($entries)) {
+        $read = $this->readEntries($repository, EntryType::COMMAND, $request, $limit, $filter);
+        if ($read['empty']) {
             return Response::text("No command executions found.");
         }
 
         $commands = [];
-        foreach ($entries as $entry) {
+        foreach (array_slice($read['matches'], 0, $limit) as $entry) {
             $content = is_array($entry->content) ? $entry->content : [];
             $createdAt = DateFormatter::format($entry->createdAt ?? null);
 
@@ -108,12 +118,26 @@ class CommandsTool extends Tool
             );
         }
 
+        $table .= $this->carryOnNote($read, $limit, 'command executions');
         $table .= "\n\n--- JSON Data ---\n" . json_encode([
             'total' => count($commands),
             'commands' => $commands,
         ], JSON_PRETTY_PRINT);
 
         return Response::text($table);
+    }
+
+    /**
+     * `success` for exit code 0, `error` for any other code, and null when the
+     * command recorded none.
+     */
+    protected function commandStatus(mixed $exitCode): ?string
+    {
+        if ($exitCode === null || $exitCode === '') {
+            return null;
+        }
+
+        return (int) $exitCode === 0 ? 'success' : 'error';
     }
 
     protected function getCommandDetails(string $id, EntriesRepository $repository): Response
