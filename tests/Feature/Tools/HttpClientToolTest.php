@@ -310,3 +310,16 @@ test('http client tool does not offer to carry on when a filter reads fewer than
 
     expect($response->content()->toArray()['text'] ?? '')->not->toContain('Pass before');
 });
+
+test('http client tool reads nothing for before 0 rather than the latest requests', function () {
+    $repository = Mockery::mock(EntriesRepository::class);
+    $repository->shouldReceive('get')
+        ->with(EntryType::CLIENT_REQUEST, Mockery::on(fn(EntryQueryOptions $options) => $options->beforeSequence === 1))
+        ->once()
+        ->andReturn(collect([]));
+
+    $tool = new HttpClientTool();
+    $response = $tool->handle(new Request(['before' => 0]), $repository);
+
+    expect($response->content()->toArray()['text'] ?? '')->toContain('"total": 0');
+});

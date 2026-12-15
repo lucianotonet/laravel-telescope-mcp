@@ -16,11 +16,14 @@ trait PagingSupport
 {
     /**
      * Read only entries recorded before the `before` sequence number, if given.
+     *
+     * Telescope treats a cursor of 0 as no cursor, so anything below 1 becomes 1
+     * and reads nothing, rather than the latest entries.
      */
     protected function applyBefore(EntryQueryOptions $options, Request $request): void
     {
         if ($request->get('before') !== null) {
-            $options->beforeSequence($request->integer('before'));
+            $options->beforeSequence(max(1, $request->integer('before')));
         }
     }
 
@@ -32,12 +35,11 @@ trait PagingSupport
     protected function carryOnNote(iterable $entries, string $noun, bool $filtered): string
     {
         $entries = collect($entries);
+        $oldest = $entries->last();
 
-        if (! $filtered || $entries->count() < 100) {
+        if (! $filtered || $entries->count() < 100 || ($oldest->sequence ?? null) === null) {
             return '';
         }
-
-        $oldest = $entries->last();
 
         return "\nSearched 100 {$noun}, back to " . DateFormatter::format($oldest->createdAt)
             . ". Pass before: {$oldest->sequence} to search further back.\n";
