@@ -8,8 +8,8 @@ use Laravel\Mcp\Response;
 use Laravel\Mcp\Server\Tool;
 use Laravel\Telescope\Contracts\EntriesRepository;
 use Laravel\Telescope\EntryType;
-use Laravel\Telescope\Storage\EntryQueryOptions;
 use LucianoTonet\TelescopeMcp\Mcp\Tools\Traits\BatchQuerySupport;
+use LucianoTonet\TelescopeMcp\Mcp\Tools\Traits\PagingSupport;
 use LucianoTonet\TelescopeMcp\Support\DateFormatter;
 
 /**
@@ -18,6 +18,7 @@ use LucianoTonet\TelescopeMcp\Support\DateFormatter;
 class ModelsTool extends Tool
 {
     use BatchQuerySupport;
+    use PagingSupport;
 
     protected string $name = 'models';
     protected string $title = 'Telescope Models';
@@ -32,7 +33,8 @@ class ModelsTool extends Tool
             }
 
             if ($requestId = $request->get('request_id')) {
-                return $this->listModelsForRequest($requestId, $request, $repository);
+                return $this->refuseBeforeWith($request, 'request_id')
+                    ?? $this->listModelsForRequest($requestId, $request, $repository);
             }
 
             return $this->listModelOperations($request, $repository);
@@ -47,8 +49,9 @@ class ModelsTool extends Tool
             'id' => $schema->string()->description('ID of specific model operation'),
             'request_id' => $schema->string()->description('Filter by request ID (uses batch_id grouping)'),
             'limit' => $schema->integer()->default(50)->description('Max operations'),
-            'action' => $schema->string()->description('Filter by action type (created, updated, deleted)'),
-            'model' => $schema->string()->description('Filter by model name'),
+            'action' => $schema->string()->description('Filter by action type (created, updated, deleted), within 100 model operations at a time (see before)'),
+            'model' => $schema->string()->description('Filter by model class (partial match, e.g. User or App\\Models\\User:1), within 100 model operations at a time (see before)'),
+            'before' => $schema->integer()->description('Only model operations recorded before this sequence number, the cursor Telescope\'s dashboard uses to load older entries. A filtered search that reads 100 model operations gives the number to pass here to keep searching. Can\'t be combined with request_id'),
             'include_related' => $schema->boolean()->default(true),
         ];
     }
@@ -56,23 +59,31 @@ class ModelsTool extends Tool
     protected function listModelOperations(Request $request, EntriesRepository $repository): Response
     {
         $limit = min($request->integer('limit', 50), 100);
-        $options = new EntryQueryOptions();
-        $options->limit($limit);
+        $action = (string) $request->get('action');
+        $model = (string) $request->get('model');
 
-        if ($action = $request->get('action')) {
-            $options->tag($action);
-        }
-        if ($model = $request->get('model')) {
-            $options->tag($model);
+        // ModelWatcher tags entries with "Class:id", so a tag only ever matched one
+        // record, and never the action. Filter on the entry content instead.
+        $filter = null;
+        if ($action !== '' || $model !== '') {
+            $filter = function ($entry) use ($action, $model): bool {
+                $content = is_array($entry->content) ? $entry->content : [];
+
+                if ($action !== '' && strcasecmp((string) ($content['action'] ?? ''), $action) !== 0) {
+                    return false;
+                }
+
+                return $model === '' || stripos((string) ($content['model'] ?? ''), $model) !== false;
+            };
         }
 
-        $entries = $repository->get(EntryType::MODEL, $options);
-        if (empty($entries)) {
+        $read = $this->readEntries($repository, EntryType::MODEL, $request, $limit, $filter);
+        if ($read['empty']) {
             return Response::text("No model operations found.");
         }
 
         $operations = [];
-        foreach ($entries as $entry) {
+        foreach (array_slice($read['matches'], 0, $limit) as $entry) {
             $content = is_array($entry->content) ? $entry->content : [];
             $operations[] = [
                 'id' => $entry->id,
@@ -99,6 +110,7 @@ class ModelsTool extends Tool
             );
         }
 
+        $table .= $this->carryOnNote($read, $limit, 'model operations');
         $table .= "\n\n--- JSON Data ---\n" . json_encode(['total' => count($operations), 'operations' => $operations], JSON_PRETTY_PRINT);
         return Response::text($table);
     }
