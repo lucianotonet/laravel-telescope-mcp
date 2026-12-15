@@ -9,6 +9,7 @@ use Laravel\Mcp\Server\Tool;
 use Laravel\Telescope\Contracts\EntriesRepository;
 use Laravel\Telescope\EntryType;
 use Laravel\Telescope\Storage\EntryQueryOptions;
+use LucianoTonet\TelescopeMcp\Mcp\Tools\Traits\PagingSupport;
 use LucianoTonet\TelescopeMcp\Support\DateFormatter;
 
 /**
@@ -16,6 +17,8 @@ use LucianoTonet\TelescopeMcp\Support\DateFormatter;
  */
 class JobsTool extends Tool
 {
+    use PagingSupport;
+
     protected string $name = 'jobs';
     protected string $title = 'Telescope Jobs';
     protected string $description = 'Lists and analyzes jobs (queued tasks) recorded by Telescope.';
@@ -39,6 +42,7 @@ class JobsTool extends Tool
             'limit' => $schema->integer()->default(50)->description('Max jobs'),
             'status' => $schema->string()->description('Filter by status (pending, processed, failed)'),
             'queue' => $schema->string()->description('Filter by specific queue'),
+            'before' => $schema->integer()->description('Only jobs recorded before this sequence number, the cursor Telescope\'s dashboard uses to load older entries. A filtered search that reads 100 jobs gives the number to pass here to keep searching'),
         ];
     }
 
@@ -50,6 +54,7 @@ class JobsTool extends Tool
 
         $options = new EntryQueryOptions();
         $options->limit(($statusFilter !== null || $queueFilter !== null) ? 100 : $limit);
+        $this->applyBefore($options, $request);
 
         $entries = $repository->get(EntryType::JOB, $options);
         if (empty($entries)) {
@@ -99,6 +104,7 @@ class JobsTool extends Tool
             );
         }
 
+        $table .= $this->carryOnNote($entries, 'jobs', $statusFilter !== null || $queueFilter !== null);
         $table .= "\n\n--- JSON Data ---\n" . json_encode(['total' => count($jobs), 'jobs' => $jobs], JSON_PRETTY_PRINT);
         return Response::text($table);
     }

@@ -118,3 +118,33 @@ test('jobs tool filters by status', function () {
     expect($text)->toContain('job-1');
     expect($text)->not->toContain('job-2');
 });
+
+test('jobs tool reads jobs recorded before the given sequence', function () {
+    $repository = Mockery::mock(EntriesRepository::class);
+    $repository->shouldReceive('get')
+        ->with(EntryType::JOB, Mockery::on(fn(EntryQueryOptions $options) => $options->beforeSequence === 50))
+        ->once()
+        ->andReturn(collect([
+            new EntryResult('job-49', 49, 'batch-49', 'job', null, ['name' => "App\\Jobs\\SyncItem49", 'status' => 'processed', 'queue' => 'default', 'attempts' => 1], now(), []),
+        ]));
+
+    $tool = new JobsTool();
+    $response = $tool->handle(new Request(['before' => 50]), $repository);
+
+    expect($response->content()->toArray()['text'] ?? '')->toContain('SyncItem49');
+});
+
+test('jobs tool gives the sequence to carry on from when a filter reads 100 jobs', function () {
+    $entries = collect(range(100, 1))->map(fn(int $i) => new EntryResult("job-{$i}", $i, "batch-{$i}", 'job', null, ['name' => "App\\Jobs\\SyncItem{$i}", 'status' => 'processed', 'queue' => 'default', 'attempts' => 1], now(), []));
+
+    $repository = Mockery::mock(EntriesRepository::class);
+    $repository->shouldReceive('get')
+        ->with(EntryType::JOB, Mockery::type(EntryQueryOptions::class))
+        ->once()
+        ->andReturn($entries);
+
+    $tool = new JobsTool();
+    $response = $tool->handle(new Request(['status' => 'failed']), $repository);
+
+    expect($response->content()->toArray()['text'] ?? '')->toContain('Searched 100 jobs')->toContain('Pass before: 1 to search further back');
+});

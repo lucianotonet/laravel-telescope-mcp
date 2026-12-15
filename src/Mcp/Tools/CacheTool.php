@@ -10,6 +10,7 @@ use Laravel\Telescope\Contracts\EntriesRepository;
 use Laravel\Telescope\EntryType;
 use Laravel\Telescope\Storage\EntryQueryOptions;
 use LucianoTonet\TelescopeMcp\Mcp\Tools\Traits\BatchQuerySupport;
+use LucianoTonet\TelescopeMcp\Mcp\Tools\Traits\PagingSupport;
 use LucianoTonet\TelescopeMcp\Support\DateFormatter;
 
 /**
@@ -18,6 +19,7 @@ use LucianoTonet\TelescopeMcp\Support\DateFormatter;
 class CacheTool extends Tool
 {
     use BatchQuerySupport;
+    use PagingSupport;
 
     protected string $name = 'cache';
     protected string $title = 'Telescope Cache';
@@ -46,6 +48,7 @@ class CacheTool extends Tool
             'limit' => $schema->integer()->default(50)->description('Maximum number of cache operations to return'),
             'operation' => $schema->string()->enum(['hit', 'miss', 'set', 'forget'])->description('Filter by operation type'),
             'key' => $schema->string()->description('Filter by cache key (partial match)'),
+            'before' => $schema->integer()->description('Only cache operations recorded before this sequence number, the cursor Telescope\'s dashboard uses to load older entries. A filtered search that reads 100 cache operations gives the number to pass here to keep searching'),
         ];
     }
 
@@ -57,6 +60,7 @@ class CacheTool extends Tool
 
         $options = new EntryQueryOptions();
         $options->limit(($operationFilter !== null || $keyFilter !== null) ? 100 : $limit);
+        $this->applyBefore($options, $request);
 
         $entries = $repository->get(EntryType::CACHE, $options);
         if (empty($entries)) {
@@ -116,6 +120,8 @@ class CacheTool extends Tool
                 $op['created_at']
             );
         }
+
+        $table .= $this->carryOnNote($entries, 'cache operations', $operationFilter !== null || $keyFilter !== null);
 
         $combinedText = $table . "\n\n--- JSON Data ---\n" . json_encode([
             'total' => count($operations),

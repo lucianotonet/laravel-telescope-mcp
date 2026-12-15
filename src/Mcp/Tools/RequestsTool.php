@@ -10,6 +10,7 @@ use Laravel\Telescope\Contracts\EntriesRepository;
 use Laravel\Telescope\EntryType;
 use Laravel\Telescope\Storage\EntryQueryOptions;
 use LucianoTonet\TelescopeMcp\Mcp\Tools\Traits\BatchQuerySupport;
+use LucianoTonet\TelescopeMcp\Mcp\Tools\Traits\PagingSupport;
 use LucianoTonet\TelescopeMcp\Support\DateFormatter;
 
 /**
@@ -18,6 +19,7 @@ use LucianoTonet\TelescopeMcp\Support\DateFormatter;
 class RequestsTool extends Tool
 {
     use BatchQuerySupport;
+    use PagingSupport;
 
     protected string $name = 'requests';
     protected string $title = 'Telescope Requests';
@@ -45,6 +47,7 @@ class RequestsTool extends Tool
             'method' => $schema->string()->description('Filter by HTTP method'),
             'status' => $schema->integer()->description('Filter by status code'),
             'path' => $schema->string()->description('Filter by path'),
+            'before' => $schema->integer()->description('Only requests recorded before this sequence number, the cursor Telescope\'s dashboard uses to load older entries. A filtered search that reads 100 requests gives the number to pass here to keep searching'),
             'include_related' => $schema->boolean()->default(true)->description('Include summary of related entries'),
             'include_queries' => $schema->boolean()->default(false)->description('Include detailed queries associated with this request'),
         ];
@@ -59,6 +62,7 @@ class RequestsTool extends Tool
 
         $options = new EntryQueryOptions();
         $options->limit(($methodFilter !== null || $statusFilter !== null || $pathFilter !== null) ? 100 : $limit);
+        $this->applyBefore($options, $request);
 
         $entries = $repository->get(EntryType::REQUEST, $options);
         if (empty($entries)) {
@@ -127,6 +131,7 @@ class RequestsTool extends Tool
             );
         }
 
+        $table .= $this->carryOnNote($entries, 'requests', $methodFilter !== null || $statusFilter !== null || $pathFilter !== null);
         $table .= "\n\n--- JSON Data ---\n" . json_encode(['total' => count($requests), 'requests' => $requests], JSON_PRETTY_PRINT);
         return Response::text($table);
     }
