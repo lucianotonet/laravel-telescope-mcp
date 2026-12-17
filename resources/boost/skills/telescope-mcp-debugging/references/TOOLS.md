@@ -23,7 +23,7 @@ Lists and analyzes HTTP requests recorded by Telescope.
 
 **When to use:** Investigating HTTP traffic, finding specific endpoints, understanding request lifecycle.
 
-**Detail view (with `id`):** Shows method, URI, status, headers, payload, response, duration, middleware, controller action, and optionally a batch summary of all related entries.
+**Detail view (with `id`):** Shows method, URI, status, duration, request headers and payload, response headers and body, and optionally a batch summary of all related entries.
 
 ---
 
