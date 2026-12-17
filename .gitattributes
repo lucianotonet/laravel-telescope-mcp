@@ -1,0 +1,13 @@
+# Keep the distributed package lean: dist zips (packagist) and composer
+# path-repo mirrors respect export-ignore.
+/.github/ export-ignore
+/art/ export-ignore
+/tests/ export-ignore
+/vendor/ export-ignore
+/phpunit.xml export-ignore
+/phpunit.xml.dist export-ignore
+/TODO.md export-ignore
+/analise-edge-cases-skills.md export-ignore
+/guia-boost-skills-telescope-mcp.md export-ignore
+/opencode.json export-ignore
+/opencode.jsonc export-ignore
