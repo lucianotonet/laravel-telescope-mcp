@@ -155,8 +155,12 @@ class HttpClientTool extends Tool
             $output .= "\n";
         }
 
-        if (isset($content['response']) && !empty($content['response'])) {
-            $output .= "Response Body:\n" . json_encode($content['response'], JSON_PRETTY_PRINT) . "\n";
+        // Telescope keeps a JSON body as an array, and anything else as a string:
+        // plain text, or a description such as "HTML Response", "Redirected to ...",
+        // "Empty Response" or "Purged By Telescope".
+        if (isset($content['response'])) {
+            $body = is_string($content['response']) ? $content['response'] : json_encode($content['response'], JSON_PRETTY_PRINT);
+            $output .= "Response Body:\n" . $body . "\n";
         }
 
         $jsonData = [
