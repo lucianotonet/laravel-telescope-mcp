@@ -165,7 +165,7 @@ class RequestsTool extends Tool
                     'job' => 'Jobs',
                     'mail' => 'Mails',
                     'notification' => 'Notifications',
-                    'redis' => 'Redis Operations'
+                    'redis' => 'Redis Operations',
                 ];
 
                 $output .= "\n--- Related Entries ---\n";
@@ -209,7 +209,7 @@ class RequestsTool extends Tool
                             'location' => [
                                 'file' => $q->content['file'] ?? null,
                                 'line' => $q->content['line'] ?? null,
-                            ]
+                            ],
                         ];
                     }
                 }

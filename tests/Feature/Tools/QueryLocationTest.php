@@ -26,7 +26,7 @@ test('query tool includes source location and backtrace in details', function ()
             'backtrace' => [
                 ['file' => 'app/Http/Controllers/UserController.php', 'line' => 42],
                 ['file' => 'vendor/laravel/framework/src/Illuminate/Routing/Controller.php', 'line' => 54],
-            ]
+            ],
         ],
         now(),
         []
@@ -81,7 +81,7 @@ test('requests tool includes query location in associated queries list', functio
         'sql' => 'select * from users',
         'time' => 5.0,
         'file' => 'app/Models/User.php',
-        'line' => 15
+        'line' => 15,
     ]);
     $queryRow->created_at = now();
     $queryRow->sequence = 1;
@@ -95,7 +95,7 @@ test('requests tool includes query location in associated queries list', functio
     $tool = new RequestsTool();
     $response = $tool->handle(new Request([
         'id' => 'req-1',
-        'include_queries' => true
+        'include_queries' => true,
     ]), $repository);
 
     $text = $response->content()->toArray()['text'] ?? '';

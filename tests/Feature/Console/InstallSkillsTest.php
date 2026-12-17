@@ -6,7 +6,7 @@ use LucianoTonet\TelescopeMcp\Console\InstallMcpCommand;
 beforeEach(function () {
     $this->command = new InstallMcpCommand();
     $this->tempDir = sys_get_temp_dir() . '/telescope-mcp-skills-test-' . uniqid();
-    mkdir($this->tempDir, 0755, true);
+    mkdir($this->tempDir, 0o755, true);
 });
 
 afterEach(function () {
@@ -123,8 +123,8 @@ test('installSkillsForAgent copies SKILL.md and references', function () {
     // We need to temporarily override base_path behavior
     // Instead, directly test the file copy logic
     $targetDir = $this->tempDir . '/skills/telescope-mcp-debugging';
-    mkdir($targetDir, 0755, true);
-    mkdir($targetDir . '/references', 0755, true);
+    mkdir($targetDir, 0o755, true);
+    mkdir($targetDir . '/references', 0o755, true);
 
     copy($sourcePath . '/SKILL.md', $targetDir . '/SKILL.md');
     copy($sourcePath . '/references/TOOLS.md', $targetDir . '/references/TOOLS.md');

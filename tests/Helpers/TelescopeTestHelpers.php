@@ -52,7 +52,7 @@ class TelescopeTestHelpers
      */
     public static function createRequestEntry(string $batchId = null, array $content = []): string
     {
-        $batchId = $batchId ?? (string) Str::uuid();
+        $batchId ??= (string) Str::uuid();
         $defaults = [
             'method' => 'GET',
             'uri' => '/test',
@@ -75,7 +75,7 @@ class TelescopeTestHelpers
      */
     public static function createLogEntry(string $batchId = null, array $content = []): string
     {
-        $batchId = $batchId ?? (string) Str::uuid();
+        $batchId ??= (string) Str::uuid();
         $defaults = [
             'level' => 'info',
             'message' => 'Test log message',
@@ -94,7 +94,7 @@ class TelescopeTestHelpers
      */
     public static function createExceptionEntry(string $batchId = null, array $content = []): string
     {
-        $batchId = $batchId ?? (string) Str::uuid();
+        $batchId ??= (string) Str::uuid();
         $defaults = [
             'class' => \Exception::class,
             'message' => 'Test exception',
@@ -115,7 +115,7 @@ class TelescopeTestHelpers
      */
     public static function createQueryEntry(string $batchId = null, array $content = []): string
     {
-        $batchId = $batchId ?? (string) Str::uuid();
+        $batchId ??= (string) Str::uuid();
         $defaults = [
             'sql' => 'select * from users',
             'time' => 5.2,
@@ -135,7 +135,7 @@ class TelescopeTestHelpers
      */
     public static function createCacheEntry(string $batchId = null, array $content = []): string
     {
-        $batchId = $batchId ?? (string) Str::uuid();
+        $batchId ??= (string) Str::uuid();
         $defaults = [
             'type' => 'hit',
             'key' => 'test-key',
@@ -154,7 +154,7 @@ class TelescopeTestHelpers
      */
     public static function createJobEntry(string $batchId = null, array $content = []): string
     {
-        $batchId = $batchId ?? (string) Str::uuid();
+        $batchId ??= (string) Str::uuid();
         $defaults = [
             'name' => 'App\Jobs\TestJob',
             'status' => 'processed',

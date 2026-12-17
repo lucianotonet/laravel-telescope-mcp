@@ -39,7 +39,7 @@ test('prune tool calls telescope prune command with custom hours', function () {
 });
 
 test('prune tool returns success message when output is empty', function () {
-    PruneTool::$testRunner = fn (int $hours) => ['output' => '', 'exitCode' => 0];
+    PruneTool::$testRunner = fn(int $hours) => ['output' => '', 'exitCode' => 0];
 
     $tool = new PruneTool();
     $response = $tool->handle(new Request([]));
@@ -50,7 +50,7 @@ test('prune tool returns success message when output is empty', function () {
 });
 
 test('prune tool returns error when command fails', function () {
-    PruneTool::$testRunner = fn (int $hours) => ['output' => '', 'exitCode' => 1, 'message' => 'Command failed'];
+    PruneTool::$testRunner = fn(int $hours) => ['output' => '', 'exitCode' => 1, 'message' => 'Command failed'];
 
     $tool = new PruneTool();
     $response = $tool->handle(new Request([]));
