@@ -1,3 +1,8 @@
+# Normalize line endings to LF everywhere (the index is already LF-only;
+# this makes Windows checkouts match and silences whole-file diffs in
+# tools like php-cs-fixer).
+* text=auto eol=lf
+
 # Keep the distributed package lean: dist zips (packagist) and composer
 # path-repo mirrors respect export-ignore.
 /.github/ export-ignore
