@@ -2,6 +2,11 @@
 
 All notable changes to `laravel-telescope-mcp` will be documented in this file.
 
+## [1.4.1] - 2026-12-17
+
+### Fixed
+- `requests` tool detail view never showed the response: a request refused with a 401 or 422 looked the same as one that got a 200 apart from its status code. It now prints the response headers and body after the request payload, as the `http-client` tool does. A JSON body (or a view's name and data) prints as JSON, empty ones included; anything else prints as Telescope stored it — plain text, or a description such as `HTML Response`, `Redirected to …`, `Empty Response` or `Purged By Telescope`. Entries recorded without a response show neither section. Telescope applies `hideResponseParameters()` and the hidden headers when it records the entry, so the view shows what the dashboard shows and nothing more. `TOOLS.md` now lists what the view actually shows (it promised middleware and the controller action, which were never shown). Verified in practice against Telescope 5.22.1 with every response shape `RequestWatcher` records. Thanks @jdharding92 (#36).
+
 ## [1.4.0] - 2026-12-15
 
 ### Changed
