@@ -81,6 +81,78 @@ test('requests tool returns details when id is provided', function () {
     expect($response->content()->toArray()['text'] ?? '')->toContain('/detail');
 });
 
+test('requests tool details include the response headers and body', function () {
+    $entry = new EntryResult(
+        'req-401',
+        null,
+        'batch-401',
+        'request',
+        null,
+        [
+            'method' => 'POST',
+            'uri' => '/webhooks',
+            'headers' => ['x-signature' => '********'],
+            'payload' => ['type' => 'Integration.Activated'],
+            'response_status' => 401,
+            'response_headers' => ['content-type' => 'application/json'],
+            'response' => ['message' => 'Missing agencyRef'],
+            'duration' => 10,
+        ],
+        now(),
+        []
+    );
+
+    $repository = Mockery::mock(EntriesRepository::class);
+    $repository->shouldReceive('find')->with('req-401')->once()->andReturn($entry);
+
+    $text = (new RequestsTool())->handle(new Request(['id' => 'req-401', 'include_related' => false]), $repository)
+        ->content()->toArray()['text'] ?? '';
+
+    expect($text)->toContain("Response Headers:\n- content-type: application/json");
+    expect($text)->toContain('Response Body:');
+    expect($text)->toContain('"message": "Missing agencyRef"');
+});
+
+/** Request details for an entry recorded with the given content. */
+function requestDetailsText(array $content): string
+{
+    $entry = new EntryResult('req-shape', null, 'batch-shape', 'request', null, ['method' => 'GET', 'uri' => '/shape', 'response_status' => 200, ...$content], now(), []);
+
+    $repository = Mockery::mock(EntriesRepository::class);
+    $repository->shouldReceive('find')->with('req-shape')->once()->andReturn($entry);
+
+    return (new RequestsTool())->handle(new Request(['id' => 'req-shape', 'include_related' => false]), $repository)
+        ->content()->toArray()['text'] ?? '';
+}
+
+test('requests tool shows a non-json response as telescope stored it', function (string $stored) {
+    expect(requestDetailsText(['response' => $stored]))->toContain("Response Body:\n{$stored}\n");
+})->with([
+    'html' => 'HTML Response',
+    'redirect' => 'Redirected to https://example.test/login',
+    'empty' => 'Empty Response',
+    'over the size limit' => 'Purged By Telescope',
+    'plain text' => 'OK',
+]);
+
+test('requests tool shows an empty json body rather than leaving it out', function () {
+    expect(requestDetailsText(['response' => []]))->toContain("Response Body:\n[]\n");
+});
+
+test('requests tool shows a view response as its name and data', function () {
+    $text = requestDetailsText(['response' => ['view' => '/views/welcome.blade.php', 'data' => ['title' => 'Home']]]);
+
+    expect($text)->toContain('"view": "\/views\/welcome.blade.php"');
+    expect($text)->toContain('"title": "Home"');
+});
+
+test('requests tool leaves the response out of entries recorded without one', function () {
+    $text = requestDetailsText([]);
+
+    expect($text)->not->toContain('Response Body:');
+    expect($text)->not->toContain('Response Headers:');
+});
+
 test('requests tool returns error when id not found', function () {
     $repository = Mockery::mock(EntriesRepository::class);
     $repository->shouldReceive('find')

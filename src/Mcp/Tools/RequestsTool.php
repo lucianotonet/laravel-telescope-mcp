@@ -229,6 +229,22 @@ class RequestsTool extends Tool
             $output .= "Request Payload:\n" . json_encode($content['payload'], JSON_PRETTY_PRINT) . "\n\n";
         }
 
+        if (!empty($content['response_headers'])) {
+            $output .= "Response Headers:\n";
+            foreach ($content['response_headers'] as $name => $values) {
+                $output .= "- {$name}: " . implode(", ", (array) $values) . "\n";
+            }
+            $output .= "\n";
+        }
+
+        // Telescope keeps a JSON body (or a view's name and data) as an array, and
+        // anything else as a string: plain text, or a description such as
+        // "HTML Response", "Redirected to ...", "Empty Response" or "Purged By Telescope".
+        if (isset($content['response'])) {
+            $body = is_string($content['response']) ? $content['response'] : json_encode($content['response'], JSON_PRETTY_PRINT);
+            $output .= "Response Body:\n" . $body . "\n\n";
+        }
+
         $jsonData = [
             'id' => $entry->id,
             'batch_id' => $entry->batchId ?? null,
