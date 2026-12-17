@@ -2,6 +2,11 @@
 
 All notable changes to `laravel-telescope-mcp` will be documented in this file.
 
+## [1.4.2] - 2026-12-17
+
+### Fixed
+- `http-client` tool detail view never showed empty JSON bodies: Telescope stores a response of `[]` or `{}` as an array, and the view printed the body only when it was non-empty, so the section was silently dropped. It also `json_encode()`d non-JSON responses, printing quoted strings (`"Purged By Telescope"`) instead of what Telescope stored — plain text, or a description such as `Redirected to …`, `Empty Response` or `HTML Response`. It now prints the body the same way as the `requests` tool (#36): an array as JSON, empty ones included; a string as stored. Entries recorded without a response (a failed connection, for example) still show no section. (#37)
+
 ## [1.4.1] - 2026-12-17
 
 ### Fixed
