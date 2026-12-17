@@ -82,6 +82,69 @@ test('http client tool returns details when id is provided', function () {
     expect($response->content()->toArray()['text'] ?? '')->toContain('POST');
 });
 
+test('http client tool details include the response headers and body', function () {
+    $entry = new EntryResult(
+        'http-401',
+        null,
+        'batch-401',
+        'client_request',
+        null,
+        [
+            'method' => 'GET',
+            'uri' => 'https://api.example.com/session',
+            'headers' => ['authorization' => '********'],
+            'response_status' => 401,
+            'response_headers' => ['content-type' => 'application/json'],
+            'response' => ['message' => 'Unauthenticated'],
+            'duration' => 300,
+        ],
+        now(),
+        []
+    );
+
+    $repository = Mockery::mock(EntriesRepository::class);
+    $repository->shouldReceive('find')->with('http-401')->once()->andReturn($entry);
+
+    $text = (new HttpClientTool())->handle(new Request(['id' => 'http-401']), $repository)
+        ->content()->toArray()['text'] ?? '';
+
+    expect($text)->toContain("Response Headers:\n- content-type: application/json");
+    expect($text)->toContain('Response Body:');
+    expect($text)->toContain('"message": "Unauthenticated"');
+});
+
+/** HTTP client request details for an entry recorded with the given content. */
+function httpClientDetailsText(array $content): string
+{
+    $entry = new EntryResult('http-shape', null, 'batch-shape', 'client_request', null, ['method' => 'GET', 'uri' => 'https://api.example.com/shape', 'response_status' => 200, 'duration' => 100, ...$content], now(), []);
+
+    $repository = Mockery::mock(EntriesRepository::class);
+    $repository->shouldReceive('find')->with('http-shape')->once()->andReturn($entry);
+
+    return (new HttpClientTool())->handle(new Request(['id' => 'http-shape']), $repository)
+        ->content()->toArray()['text'] ?? '';
+}
+
+test('http client tool shows a non-json response as telescope stored it rather than quoting it', function (string $stored) {
+    expect(httpClientDetailsText(['response' => $stored]))->toContain("Response Body:\n{$stored}\n");
+})->with([
+    'purged' => 'Purged By Telescope',
+    'redirect' => 'Redirected to https://example.test/login',
+    'empty' => 'Empty Response',
+    'plain text' => 'OK',
+]);
+
+test('http client tool shows an empty json body rather than leaving it out', function () {
+    expect(httpClientDetailsText(['response' => []]))->toContain("Response Body:\n[]\n");
+});
+
+test('http client tool leaves the response out of entries recorded without one', function () {
+    $text = httpClientDetailsText([]);
+
+    expect($text)->not->toContain('Response Body:');
+    expect($text)->not->toContain('Response Headers:');
+});
+
 test('http client tool returns error when id not found', function () {
     $repository = Mockery::mock(EntriesRepository::class);
     $repository->shouldReceive('find')
