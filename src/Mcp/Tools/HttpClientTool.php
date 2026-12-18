@@ -9,6 +9,7 @@ use Laravel\Mcp\Server\Tool;
 use Laravel\Telescope\Contracts\EntriesRepository;
 use Laravel\Telescope\EntryType;
 use LucianoTonet\TelescopeMcp\Mcp\Tools\Traits\PagingSupport;
+use LucianoTonet\TelescopeMcp\Mcp\Tools\Traits\TimeRangeSupport;
 use LucianoTonet\TelescopeMcp\Support\DateFormatter;
 
 /**
@@ -17,6 +18,7 @@ use LucianoTonet\TelescopeMcp\Support\DateFormatter;
 class HttpClientTool extends Tool
 {
     use PagingSupport;
+    use TimeRangeSupport;
 
     protected string $name = 'http-client';
     protected string $title = 'Telescope HTTP Client';
@@ -26,7 +28,8 @@ class HttpClientTool extends Tool
     {
         try {
             if ($id = $request->get('id')) {
-                return $this->getRequestDetails($id, $repository);
+                return $this->refuseTimeRangeWith($request, 'id')
+                    ?? $this->getRequestDetails($id, $repository);
             }
             return $this->listRequests($request, $repository);
         } catch (\Exception $e) {
@@ -43,6 +46,8 @@ class HttpClientTool extends Tool
             'status' => $schema->integer()->description('Filter by HTTP status code, within 100 requests at a time (see before)'),
             'url' => $schema->string()->description('Filter by URL (partial match), within 100 requests at a time (see before)'),
             'before' => $schema->integer()->description('Only requests recorded before this sequence number, the cursor Telescope\'s dashboard uses to load older entries. A filtered search that reads 100 requests gives the number to pass here to keep searching'),
+            'since' => $schema->string()->description('Only client requests recorded at or after this date (anything Carbon can parse, e.g. "2026-02-24 15:00:00" or "-24 hours"). Can\'t be combined with id'),
+            'until' => $schema->string()->description('Only client requests recorded at or before this date. Can\'t be combined with id'),
         ];
     }
 
@@ -75,7 +80,12 @@ class HttpClientTool extends Tool
             };
         }
 
-        $read = $this->readEntries($repository, EntryType::CLIENT_REQUEST, $request, $limit, $filter);
+        [$since, $until] = $this->timeRange($request);
+        $bounded = $since !== null || $until !== null;
+
+        $read = $bounded
+            ? $this->readEntriesInTimeRange($repository, EntryType::CLIENT_REQUEST, $request, $limit, $filter, $since, $until)
+            : $this->readEntries($repository, EntryType::CLIENT_REQUEST, $request, $limit, $filter);
         if ($read['empty']) {
             return Response::text("No HTTP client requests found.");
         }
@@ -111,7 +121,9 @@ class HttpClientTool extends Tool
             );
         }
 
-        $table .= $this->carryOnNote($read, $limit, 'requests');
+        $table .= $bounded
+            ? $this->timeRangeNote($read, $limit, 'requests')
+            : $this->carryOnNote($read, $limit, 'requests');
 
         $table .= "\n\n--- JSON Data ---\n" . json_encode(['total' => count($requests), 'requests' => $requests], JSON_PRETTY_PRINT);
         return Response::text($table);
