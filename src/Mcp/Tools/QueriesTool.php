@@ -44,7 +44,7 @@ class QueriesTool extends Tool
             if ($id = $request->get('id')) {
                 return $this->refuseTimeRangeWith($request, 'id')
                     ?? $this->refuseUserTagWith($request, 'id')
-                    ?? $this->refuseRepeatedWithoutLookup($request)
+                    ?? $this->refuseRepeatedWith($request, 'id')
                     ?? $this->getQueryDetails($id, $repository);
             }
 
@@ -77,6 +77,20 @@ class QueriesTool extends Tool
      * N+1 detection is scoped to one request, so a global call without
      * request_id/path has nothing to group and fails loudly.
      */
+    /**
+     * The N+1 block only applies to request-scoped listings; refuse it
+     * anywhere else, including an `id` lookup that arrives alongside
+     * `request_id` or `path` (the `id` wins, so `repeated` would be ignored).
+     */
+    protected function refuseRepeatedWith(Request $request, string $parameter): ?Response
+    {
+        if (! $request->boolean('repeated', false)) {
+            return null;
+        }
+
+        return Response::error("Error: repeated can't be combined with {$parameter}.");
+    }
+
     protected function refuseRepeatedWithoutLookup(Request $request): ?Response
     {
         if (! $request->boolean('repeated', false)) {

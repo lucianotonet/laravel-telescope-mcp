@@ -137,7 +137,20 @@ test('repeated is refused on a single query lookup', function () {
     $response = (new QueriesTool())->handle(new Request(['id' => 'q-1', 'repeated' => true]), $repository);
 
     expect($response->isError())->toBeTrue();
-    expect($response->content()->toArray()['text'] ?? '')->toContain('repeated requires request_id or path');
+    expect($response->content()->toArray()['text'] ?? '')->toContain("repeated can't be combined with id");
+});
+
+test('repeated is refused on an id lookup even when a lookup parameter is also present', function () {
+    // id wins over request_id, so repeated would be silently ignored — the
+    // Copilot review caught this combination slipping past the guard.
+    $repository = Mockery::mock(EntriesRepository::class);
+    $repository->shouldNotReceive('find');
+    $repository->shouldNotReceive('get');
+
+    $response = (new QueriesTool())->handle(new Request(['id' => 'q-1', 'repeated' => true, 'request_id' => 'req-n1']), $repository);
+
+    expect($response->isError())->toBeTrue();
+    expect($response->content()->toArray()['text'] ?? '')->toContain("repeated can't be combined with id");
 });
 
 test('repeated is refused with mode summary instead of being silently ignored', function () {
