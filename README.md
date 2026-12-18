@@ -380,7 +380,7 @@ All 19 MCP tools are fully operational and provide structured responses with bot
 | **HTTP Client** | ✅ | Monitors outgoing HTTP requests | `id`, `limit`, `method`, `status`, `url`, `before`, `since`, `until` |
 | **Requests** | ✅ | Records incoming HTTP requests | `id`, `limit`, `method`, `status`, `path`, `before`, `since`, `until`, `mode`, `user` |
 | **Exceptions** | ✅ | Tracks application errors with stack traces | `id`, `request_id`, `limit`, `mode`, `user` |
-| **Queries** | ✅ | Monitors database queries with performance metrics | `id`, `limit`, `slow` (boolean), `before`, `since`, `until`, `mode`, `user` |
+| **Queries** | ✅ | Monitors database queries with performance metrics | `id`, `limit`, `slow` (boolean), `before`, `since`, `until`, `mode`, `user`, `repeated` (boolean, N+1) |
 | **Logs** | ✅ | Records application logs with filtering | `id`, `limit`, `level`, `message`, `before`, `since`, `until`, `mode`, `user` |
 | **HTTP Client** | ✅ | Monitors outgoing HTTP requests | `id`, `limit`, `method`, `status`, `url`, `before`, `since`, `until`, `mode`, `user` |
 | **Mail** | ✅ | Monitors email operations | `id`, `limit`, `to`, `subject`, `before` |

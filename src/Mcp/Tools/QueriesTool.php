@@ -27,6 +27,12 @@ class QueriesTool extends Tool
     use SummarySupport;
     use UserTagSupport;
 
+    /** A SQL shape running this many times in one request is worth reporting as a likely N+1. */
+    protected const REPEATED_QUERY_THRESHOLD = 5;
+
+    /** The N+1 analysis reads every query of the request up to this cap. */
+    protected const MAX_ANALYSIS_QUERIES = 1000;
+
     protected string $name = 'queries';
     protected string $title = 'Telescope Database Queries';
     protected string $description = 'Lists and analyzes database queries recorded by Telescope.';
@@ -38,6 +44,7 @@ class QueriesTool extends Tool
             if ($id = $request->get('id')) {
                 return $this->refuseTimeRangeWith($request, 'id')
                     ?? $this->refuseUserTagWith($request, 'id')
+                    ?? $this->refuseRepeatedWith($request, 'id')
                     ?? $this->getQueryDetails($id, $repository);
             }
 
@@ -46,6 +53,7 @@ class QueriesTool extends Tool
                 return $this->refuseBeforeWith($request, 'path')
                     ?? $this->refuseTimeRangeWith($request, 'path')
                     ?? $this->refuseUserTagWith($request, 'path')
+                    ?? $this->refuseRepeatedWithSummary($request)
                     ?? $this->listQueriesForPath($path, $request, $repository);
             }
 
@@ -54,13 +62,55 @@ class QueriesTool extends Tool
                 return $this->refuseBeforeWith($request, 'request_id')
                     ?? $this->refuseTimeRangeWith($request, 'request_id')
                     ?? $this->refuseUserTagWith($request, 'request_id')
+                    ?? $this->refuseRepeatedWithSummary($request)
                     ?? $this->listQueriesForRequest($requestId, $request, $repository);
             }
 
-            return $this->listQueries($request, $repository);
+            return $this->refuseRepeatedWithoutLookup($request)
+                ?? $this->listQueries($request, $repository);
         } catch (\Exception $e) {
             return Response::error('Error: ' . $e->getMessage());
         }
+    }
+
+    /**
+     * The N+1 block only applies to request-scoped listings; refuse it
+     * anywhere else, including an `id` lookup that arrives alongside
+     * `request_id` or `path` (the `id` wins, so `repeated` would be ignored).
+     */
+    protected function refuseRepeatedWith(Request $request, string $parameter): ?Response
+    {
+        if (! $request->boolean('repeated', false)) {
+            return null;
+        }
+
+        return Response::error("Error: repeated can't be combined with {$parameter}.");
+    }
+
+    /**
+     * N+1 detection is scoped to one request, so a global call — reached when
+     * `id`, `request_id` and `path` are all absent or falsy — has nothing to
+     * group and fails loudly. (`handle()` routes on PHP truthiness, so a
+     * `request_id` of `'0'` lands here too; an entry uuid of `'0'` does not
+     * exist, so the guidance stays correct.)
+     */
+    protected function refuseRepeatedWithoutLookup(Request $request): ?Response
+    {
+        if (! $request->boolean('repeated', false)) {
+            return null;
+        }
+
+        return Response::error('Error: repeated requires request_id or path, since N+1 patterns are scoped to a single request.');
+    }
+
+    /** The N+1 block is a detail view; refuse it inside a summary instead of ignoring the flag. */
+    protected function refuseRepeatedWithSummary(Request $request): ?Response
+    {
+        if (! $request->boolean('repeated', false) || ! $this->summaryRequested($request)) {
+            return null;
+        }
+
+        return Response::error("Error: repeated can't be combined with mode=summary — the N+1 block is a detail view. Drop mode=summary to see it.");
     }
 
     public function schema(JsonSchema $schema): array
@@ -72,6 +122,7 @@ class QueriesTool extends Tool
             'limit' => $schema->integer()->default(50)->description('Maximum number of queries to return'),
             'mode' => $schema->string()->enum(['full', 'summary'])->default('full')->description('Use summary for counts by SQL shape plus a few recent examples instead of the full table and JSON'),
             'slow' => $schema->boolean()->default(false)->description('Filter only slow queries (>100ms), within up to 1,000 queries at a time (see before)'),
+            'repeated' => $schema->boolean()->default(false)->description('Flag likely N+1 patterns: group the request queries by their prepared-statement fingerprint and report read statements that ran ' . self::REPEATED_QUERY_THRESHOLD . '+ times, regardless of the slow filter. Requires request_id or path; not with mode=summary'),
             'before' => $schema->integer()->description('Only queries recorded before this sequence number, the cursor Telescope\'s dashboard uses to load older entries. A slow search that may have more gives the number to pass here to keep searching. Can\'t be combined with path or request_id'),
             'since' => $schema->string()->description('Only queries recorded at or after this date (anything Carbon can parse, e.g. "2026-02-24 15:00:00" or "-24 hours"). Can\'t be combined with id, path or request_id'),
             'until' => $schema->string()->description('Only queries recorded at or before this date. Can\'t be combined with id, path or request_id'),
@@ -207,10 +258,35 @@ class QueriesTool extends Tool
         $limit = min($request->integer('limit', 50), 100);
         $slow = $request->boolean('slow', false);
 
-        // Get queries for this batch
-        $entries = $this->getEntriesByBatchId($batchId, 'query', $limit);
+        $repeated = [];
+        $repeatedAnalysis = null;
+        $analyzedEntries = null;
 
-        if (empty($entries)) {
+        if ($request->boolean('repeated', false)) {
+            // One read serves both the display table (first `$limit` rows) and
+            // the N+1 analysis (the whole batch, up to the cap) — the display
+            // ordering is unchanged, both run ascending by sequence.
+            $analyzedEntries = $this->getEntriesByBatchId($batchId, 'query', self::MAX_ANALYSIS_QUERIES);
+            $entries = array_slice($analyzedEntries, 0, max(0, $limit));
+            $repeated = $this->repeatedQueries($analyzedEntries);
+
+            // Only when the read hit the cap is the exact total unknown;
+            // otherwise the count of what was read is the total.
+            $analyzedCount = count($analyzedEntries);
+            $repeatedAnalysis = [
+                'analyzed' => $analyzedCount,
+                'total' => $analyzedCount === self::MAX_ANALYSIS_QUERIES
+                    ? $this->countEntriesByBatchId($batchId, 'query')
+                    : $analyzedCount,
+            ];
+        } else {
+            // Get queries for this batch
+            $entries = $this->getEntriesByBatchId($batchId, 'query', $limit);
+        }
+
+        // The display slice alone doesn't decide emptiness when repeated is on:
+        // a `limit` of zero shows an empty table but must keep the analysis.
+        if (empty($entries) && ($repeatedAnalysis === null || $analyzedEntries === [])) {
             return Response::text("No queries found for request: {$requestId}");
         }
 
@@ -269,14 +345,149 @@ class QueriesTool extends Tool
             );
         }
 
-        $combinedText = $table . "\n\n--- JSON Data ---\n" . json_encode([
+        if ($repeated !== []) {
+            $table .= "\nLikely N+1 patterns (same prepared SQL running " . self::REPEATED_QUERY_THRESHOLD
+                . "+ times in this request, read statements only):\n";
+            foreach ($repeated as $info) {
+                $location = $info['location'] !== null && $info['location'] !== ':' ? " (first at {$info['location']})" : '';
+                $table .= sprintf(
+                    "- %-60s %d runs, %s ms total%s\n",
+                    ResultSummarizer::short($info['sql'], 60),
+                    $info['count'],
+                    number_format($info['total'], 2),
+                    $location
+                );
+            }
+        }
+
+        if ($repeatedAnalysis !== null) {
+            $analyzed = $repeatedAnalysis['analyzed'];
+            $total = $repeatedAnalysis['total'];
+            $table .= $analyzed < $total
+                ? "\nN+1 analysis covered {$analyzed} of {$total} queries in this request (cap of " . self::MAX_ANALYSIS_QUERIES . ").\n"
+                : "\nN+1 analysis covered all {$analyzed} queries in this request.\n";
+        }
+
+        $combinedText = $table . "\n\n--- JSON Data ---\n" . json_encode(array_filter([
             'request_id' => $requestId,
             'batch_id' => $batchId,
             'total' => count($queries),
             'queries' => $queries,
-        ], JSON_PRETTY_PRINT);
+            'repeated' => $repeated === [] ? null : $repeated,
+            'repeated_analysis' => $repeatedAnalysis,
+        ], fn($value) => $value !== null), JSON_PRETTY_PRINT);
 
         return Response::text($combinedText);
+    }
+
+    /**
+     * Group one request's queries by their prepared-statement fingerprint and
+     * keep the shapes that ran at least REPEATED_QUERY_THRESHOLD times — the
+     * classic N+1 signature.
+     *
+     * The stored `sql` has bindings already replaced (QueryWatcher's
+     * replaceBindings), so "select * from users where id = 1|2|3" would never
+     * group by text; `hash` is md5 of the prepared SQL with the placeholders
+     * intact — exactly the "same statement, different values" fingerprint.
+     * Only read statements are flagged: several identical INSERTs in one
+     * request are a bulk write, not an N+1. CTE-wrapped statements
+     * (`WITH ... SELECT`) and parenthesized unions are skipped conservatively —
+     * in Postgres a CTE can wrap DML, so `select|show` stays the safe filter.
+     * Leading SQL comments (block comments and `--` line comments) are
+     * skipped before the keyword check — QueryWatcher preserves them — while
+     * the original SQL is still reported and the recorded `hash` still drives
+     * grouping.
+     *
+     * @param  array<int, object>  $entries
+     * @return array<string, array{count: int, total: float, sql: string, location: string|null}>
+     */
+    protected function repeatedQueries(array $entries, int $threshold = self::REPEATED_QUERY_THRESHOLD): array
+    {
+        $groups = [];
+
+        foreach ($entries as $entry) {
+            $content = is_array($entry->content) ? $entry->content : [];
+            $sql = (string) ($content['sql'] ?? '');
+
+            if (! $this->isReadStatement($sql)) {
+                continue;
+            }
+
+            // An empty `hash` would collapse unrelated queries into one
+            // bucket; fall back to md5 of the stored SQL instead.
+            $hash = $content['hash'] ?? null;
+            $key = (is_string($hash) && $hash !== '') ? $hash : md5($sql);
+
+            $file = $content['file'] ?? null;
+            $line = $content['line'] ?? null;
+
+            if (! isset($groups[$key])) {
+                $groups[$key] = ['count' => 0, 'total' => 0, 'sql' => $sql, 'location' => null];
+            }
+
+            $groups[$key]['count']++;
+            $groups[$key]['total'] = round($groups[$key]['total'] + ($content['duration'] ?? $content['time'] ?? 0), 2);
+            $groups[$key]['location'] ??= ($file === null || $file === '') ? null : ($file . ($line !== null ? ':' . $line : ''));
+        }
+
+        uasort($groups, function (array $a, array $b): int {
+            return $b['count'] <=> $a['count'] ?: $b['total'] <=> $a['total'];
+        });
+
+        return array_filter($groups, fn(array $info) => $info['count'] >= $threshold);
+    }
+
+    /**
+     * Whether the stored SQL runs a read statement, skipping any leading
+     * whitespace and SQL comments. Comments stay verbatim in the stored SQL
+     * and in `hash`, so only the keyword check needs to look past them.
+     */
+    protected function isReadStatement(string $sql): bool
+    {
+        $length = strlen($sql);
+        $position = 0;
+
+        while ($position < $length) {
+            $position += strspn($sql, " \t\n\r\f\v", $position);
+
+            if (substr($sql, $position, 2) === '/*') {
+                // Support nested block comments (PostgreSQL); an unterminated
+                // comment leaves no statement to classify.
+                $depth = 1;
+                $position += 2;
+
+                while ($position < $length && $depth > 0) {
+                    if (substr($sql, $position, 2) === '/*') {
+                        $depth++;
+                        $position += 2;
+                    } elseif (substr($sql, $position, 2) === '*/') {
+                        $depth--;
+                        $position += 2;
+                    } else {
+                        $position++;
+                    }
+                }
+
+                if ($depth > 0) {
+                    return false;
+                }
+
+                continue;
+            }
+
+            if (substr($sql, $position, 2) === '--' || $sql[$position] === '#') {
+                $newline = strpos($sql, "\n", $position);
+                if ($newline === false) {
+                    return false;
+                }
+                $position = $newline + 1;
+                continue;
+            }
+
+            break;
+        }
+
+        return (bool) preg_match('/\A(select|show)\b/i', substr($sql, $position));
     }
 
     protected function getQueryDetails(string $id, EntriesRepository $repository): Response
