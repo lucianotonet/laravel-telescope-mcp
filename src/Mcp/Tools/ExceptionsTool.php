@@ -11,6 +11,7 @@ use Laravel\Telescope\EntryType;
 use Laravel\Telescope\Storage\EntryQueryOptions;
 use LucianoTonet\TelescopeMcp\Mcp\Tools\Traits\BatchQuerySupport;
 use LucianoTonet\TelescopeMcp\Mcp\Tools\Traits\TimeRangeSupport;
+use LucianoTonet\TelescopeMcp\Mcp\Tools\Traits\SummarySupport;
 use LucianoTonet\TelescopeMcp\Support\DateFormatter;
 
 /**
@@ -20,6 +21,7 @@ class ExceptionsTool extends Tool
 {
     use BatchQuerySupport;
     use TimeRangeSupport;
+    use SummarySupport;
 
     protected string $name = 'exceptions';
     protected string $title = 'Telescope Exceptions';
@@ -53,6 +55,7 @@ class ExceptionsTool extends Tool
             'before' => $schema->integer()->description('Only exceptions recorded before this sequence number, the continuation cursor a since/until search gives when it stopped early'),
             'since' => $schema->string()->description('Only exceptions recorded at or after this date (anything Carbon can parse, e.g. "2026-02-24 15:00:00" or "-24 hours"). Can\'t be combined with id or request_id'),
             'until' => $schema->string()->description('Only exceptions recorded at or before this date. Can\'t be combined with id or request_id'),
+            'mode' => $schema->string()->enum(['full', 'summary'])->default('full')->description('Use summary for counts by exception class plus a few recent examples instead of the full table and JSON'),
         ];
     }
 
@@ -103,6 +106,10 @@ class ExceptionsTool extends Tool
                 'line' => $line,
                 'occurred_at' => $createdAt,
             ];
+        }
+
+        if ($this->summaryRequested($request)) {
+            return $this->summaryResponse('Application Exceptions', $exceptions, 'class', 'message');
         }
 
         $table = "Application Exceptions:\n\n";
@@ -178,6 +185,13 @@ class ExceptionsTool extends Tool
                 'line' => $line,
                 'occurred_at' => $createdAt,
             ];
+        }
+
+        if ($this->summaryRequested($request)) {
+            return $this->summaryResponse('Exceptions for Request', $exceptions, 'class', 'message', [
+                'request_id' => $requestId,
+                'batch_id' => $batchId,
+            ]);
         }
 
         $table = "Exceptions for Request: {$requestId}\n";
