@@ -8,7 +8,7 @@ prefer using the Telescope MCP tools over manual log inspection.
 - MCP Endpoint: `{{ config('telescope-mcp.path', 'telescope-mcp') }}`
 - 20 tools: requests, logs, exceptions, queries, jobs, cache, commands, dumps, events,
   gates, http-client, mail, models, notifications, redis, schedule, views, batches, prune, stats
-- All tools support `id` for entry details and `limit` for pagination (max 100)
+- Listing tools support `id` for entry details and `limit` for pagination (max 100); `stats` and `prune` do not take `id` or `limit` (`stats`: `group_by`, `type`, `since`, `until`; `prune`: `hours`)
 - Use `request_id` to correlate entries from the same HTTP request
 
 ### Debugging Best Practices

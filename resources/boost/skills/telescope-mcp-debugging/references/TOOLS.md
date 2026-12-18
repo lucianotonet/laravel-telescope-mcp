@@ -360,6 +360,8 @@ Aggregates Telescope entries into hourly or daily counts per entry type. Exact S
 
 **Output:** one row per bucket with total entries and a per-type breakdown, plus JSON with the same data. The window is shown in the application timezone (also `window.timezone` in JSON).
 
+**Limits:** the window span is capped at 31 days for hourly buckets and 366 days for daily buckets. Windows overlapping a daylight-saving fallback hour in the application timezone are rejected because stored timestamps are wall-clock strings.
+
 **Note:** counts only entries Telescope keeps on its index (`should_display_on_index`), the same filter the listings use. Repeated exception classes collapse into their latest occurrence, so older buckets can undercount them.
 
 **When to use:** Rate checks after a deploy ("errors per hour since 15:00"), spotting spikes, and answering "how many X per hour/day" questions the other tools cannot answer.

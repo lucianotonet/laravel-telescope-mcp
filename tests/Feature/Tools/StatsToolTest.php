@@ -171,10 +171,100 @@ test('stats bucket expression adapts to each database driver', function (string 
 })->with([
     'mysql hour' => ['mysql', 'hour', 'SUBSTR(created_at, 1, 13)'],
     'sqlite day' => ['sqlite', 'day', 'SUBSTR(created_at, 1, 10)'],
-    'postgres hour' => ['pgsql', 'hour', 'SUBSTRING(CAST(created_at AS TEXT), 1, 13)'],
+    'postgres hour' => ['pgsql', 'hour', "to_char(created_at, 'YYYY-MM-DD HH24')"],
+    'postgres day' => ['pgsql', 'day', "to_char(created_at, 'YYYY-MM-DD')"],
     'sql server hour' => ['sqlsrv', 'hour', 'CONVERT(VARCHAR(13), created_at, 120)'],
     'sql server day' => ['sqlsrv', 'day', 'CONVERT(VARCHAR(10), created_at, 120)'],
 ]);
+
+test('stats tool rejects an inverted window after applying the default until', function () {
+    $response = (new StatsTool())->handle(new Request(['since' => '2030-01-01']));
+
+    expect($response->isError())->toBeTrue();
+    expect($response->content()->toArray()['text'] ?? '')->toContain('since must be earlier than or equal to until');
+});
+
+test('stats tool rounds a fractional lower bound up and keeps whole seconds inclusive', function () {
+    TelescopeTestHelpers::createTelescopeEntry([
+        'type' => 'exception',
+        'created_at' => '2026-12-18 11:00:00',
+    ]);
+    TelescopeTestHelpers::createTelescopeEntry([
+        'type' => 'exception',
+        'created_at' => '2026-12-18 11:00:01',
+    ]);
+
+    $fractional = (new StatsTool())->handle(new Request([
+        'since' => '2026-12-18 11:00:00.500000',
+        'until' => '2026-12-18 11:00:02',
+    ]));
+    $fractionalText = $fractional->content()->toArray()['text'] ?? '';
+
+    expect($fractionalText)->toContain('Window: 2026-12-18 11:00:00.500000 → 2026-12-18 11:00:02 (UTC)')
+        ->toContain('exception 1')
+        ->not->toContain('exception 2');
+
+    $wholeSecond = (new StatsTool())->handle(new Request([
+        'since' => '2026-12-18 11:00:00',
+        'until' => '2026-12-18 11:00:00',
+    ]));
+    $wholeText = $wholeSecond->content()->toArray()['text'] ?? '';
+
+    expect($wholeText)->toContain('exception 1')
+        ->not->toContain('exception 2');
+});
+
+test('stats tool rejects windows overlapping a daylight-saving fallback hour', function () {
+    config(['app.timezone' => 'America/New_York']);
+
+    // 2026-11-01: 02:00 EDT falls back to 01:00 EST, repeating 01:00-01:59.
+    $inverted = (new StatsTool())->handle(new Request([
+        'since' => '2026-11-01T01:30:00-04:00',
+        'until' => '2026-11-01T01:15:00-05:00',
+    ]));
+    expect($inverted->isError())->toBeTrue();
+    expect($inverted->content()->toArray()['text'] ?? '')->toContain('daylight-saving fallback hour');
+
+    $secondOccurrence = (new StatsTool())->handle(new Request([
+        'since' => '2026-11-01T01:10:00-05:00',
+        'until' => '2026-11-01T01:20:00-05:00',
+    ]));
+    expect($secondOccurrence->isError())->toBeTrue();
+
+    $unaffected = (new StatsTool())->handle(new Request([
+        'since' => '2026-11-01T00:30:00-04:00',
+        'until' => '2026-11-01T00:45:00-04:00',
+    ]));
+    expect($unaffected->isError())->toBeFalse();
+    expect($unaffected->content()->toArray()['text'] ?? '')
+        ->toContain('Window: 2026-11-01 00:30:00 → 2026-11-01 00:45:00 (America/New_York)');
+});
+
+test('stats tool caps the window span per bucket size', function () {
+    $tooWideHourly = (new StatsTool())->handle(new Request([
+        'since' => '2026-01-01 00:00:00',
+        'until' => '2026-02-02 00:00:00', // 32 days
+    ]));
+    expect($tooWideHourly->isError())->toBeTrue();
+    expect($tooWideHourly->content()->toArray()['text'] ?? '')
+        ->toContain('window too large for hour buckets (max 31 days)');
+
+    $daily32Days = (new StatsTool())->handle(new Request([
+        'group_by' => 'day',
+        'since' => '2026-01-01 00:00:00',
+        'until' => '2026-02-02 00:00:00',
+    ]));
+    expect($daily32Days->isError())->toBeFalse();
+
+    $tooWideDaily = (new StatsTool())->handle(new Request([
+        'group_by' => 'day',
+        'since' => '2025-01-01 00:00:00',
+        'until' => '2026-01-03 00:00:00', // 367 days
+    ]));
+    expect($tooWideDaily->isError())->toBeTrue();
+    expect($tooWideDaily->content()->toArray()['text'] ?? '')
+        ->toContain('window too large for day buckets (max 366 days)');
+});
 
 test('stats tool reports an empty window honestly', function () {
     $response = (new StatsTool())->handle(new Request(['since' => '2030-01-01', 'until' => '2030-01-02']));

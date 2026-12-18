@@ -51,10 +51,10 @@ If tools return errors, verify:
 
 **Note:** `stats` counts only entries Telescope keeps on its index (`should_display_on_index`): repeated exception classes collapse into their latest occurrence, so older buckets may undercount them.
 
-### Common Parameters (all tools)
+### Common Parameters (listing tools)
 
-- `id` — Retrieve detailed entry by its Telescope ID
-- `limit` — Maximum results to return (default: 50, max: 100)
+- `id` — Retrieve detailed entry by its Telescope ID (not `stats` or `prune`)
+- `limit` — Maximum results to return (default: 50, max: 100; not `stats` or `prune`)
 - `request_id` — Filter entries belonging to a specific HTTP request (available on: logs, exceptions, queries, cache, events, models, views)
 
 ## Common Debugging Workflows
