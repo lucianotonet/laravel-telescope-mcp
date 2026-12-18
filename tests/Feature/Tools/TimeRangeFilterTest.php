@@ -126,6 +126,18 @@ test('time window is refused with a single entry lookup', function () {
     expect($response->content()->toArray()['text'] ?? '')->toContain("since/until can't be combined with id");
 });
 
+test('empty time boundaries do not block single entry lookups', function () {
+    $entry = timeRangeFeatureEntry('ex-1', 1, 'exception', ['class' => 'RuntimeException', 'message' => 'Failure'], now());
+
+    $repository = Mockery::mock(EntriesRepository::class);
+    $repository->shouldReceive('find')->with('ex-1')->once()->andReturn($entry);
+
+    $response = (new ExceptionsTool())->handle(new Request(['id' => 'ex-1', 'since' => '', 'until' => '']), $repository);
+
+    expect($response->isError())->toBeFalse();
+    expect($response->content()->toArray()['text'] ?? '')->toContain('Failure');
+});
+
 test('an unparsable time boundary returns an error instead of a crash', function () {
     $repository = Mockery::mock(EntriesRepository::class);
     $repository->shouldNotReceive('get');
@@ -134,4 +146,65 @@ test('an unparsable time boundary returns an error instead of a crash', function
 
     expect($response->isError())->toBeTrue();
     expect($response->content()->toArray()['text'] ?? '')->toContain('Invalid time value');
+});
+
+test('a bounded search with no matches but read entries reports how far it went', function () {
+    $now = now();
+    $pageOne = collect(range(1, 100))->map(fn(int $i) => timeRangeFeatureEntry(
+        "ex-new-{$i}",
+        200 - $i,
+        'exception',
+        ['class' => 'RuntimeException', 'message' => "Too new {$i}"],
+        $now->copy()->addMinutes($i)
+    ));
+    $pageTwo = collect([
+        timeRangeFeatureEntry('ex-1', 1, 'exception', ['class' => 'RuntimeException', 'message' => 'Too old'], $now->copy()->subHours(3)),
+    ]);
+
+    $repository = Mockery::mock(EntriesRepository::class);
+    $repository->shouldReceive('get')->andReturnUsing(fn(string $type, EntryQueryOptions $options) => $options->beforeSequence === null
+        ? $pageOne
+        : $pageTwo);
+
+    $response = (new ExceptionsTool())->handle(new Request(['since' => '-2 hours', 'until' => '-1 hour', 'limit' => 1]), $repository);
+    $text = $response->content()->toArray()['text'] ?? '';
+
+    expect($text)->toContain('No exceptions found in the requested window.')
+        ->toContain('Searched 101 exceptions across 2 page(s)')
+        ->not->toContain('Pass before');
+});
+
+test('a bounded search applies the limit after time filtering', function () {
+    $now = now();
+    $entries = collect([
+        timeRangeFeatureEntry('ex-3', 3, 'exception', ['class' => 'RuntimeException', 'message' => 'Second failure'], $now->copy()->subMinutes(20)),
+        timeRangeFeatureEntry('ex-2', 2, 'exception', ['class' => 'RuntimeException', 'message' => 'First failure'], $now->copy()->subMinutes(30)),
+        timeRangeFeatureEntry('ex-1', 1, 'exception', ['class' => 'RuntimeException', 'message' => 'Older than the window'], $now->copy()->subMinutes(120)),
+    ]);
+
+    $repository = Mockery::mock(EntriesRepository::class);
+    $repository->shouldReceive('get')->andReturnUsing(fn(string $type, EntryQueryOptions $options) => $entries->take($options->limit));
+
+    $text = (new ExceptionsTool())->handle(new Request(['since' => '-60 minutes', 'limit' => 1]), $repository)->content()->toArray()['text'] ?? '';
+
+    expect($text)->toContain('Second failure')
+        ->not->toContain('First failure')
+        ->toContain('Showing the first 1 of 2 matching exceptions')
+        ->toContain('Pass before: 3 to search further back');
+});
+
+test('a bounded search continues from the before cursor without a window', function () {
+    $entries = collect([
+        timeRangeFeatureEntry('ex-1', 1, 'exception', ['class' => 'RuntimeException', 'message' => 'Cursor failure'], now()->subMinutes(30)),
+    ]);
+
+    $repository = Mockery::mock(EntriesRepository::class);
+    $repository->shouldReceive('get')
+        ->with(EntryType::EXCEPTION, Mockery::on(fn(EntryQueryOptions $options) => $options->beforeSequence === 50))
+        ->once()
+        ->andReturn($entries);
+
+    $text = (new ExceptionsTool())->handle(new Request(['before' => 50]), $repository)->content()->toArray()['text'] ?? '';
+
+    expect($text)->toContain('Cursor failure');
 });

@@ -4,7 +4,7 @@ Complete parameter documentation for all 19 MCP tools. Each tool queries Laravel
 
 **Global constraints:** All `limit` parameters cap at 100. All tools return combined human-readable (ASCII table) and structured (JSON) output.
 
-**Time windows:** `requests`, `exceptions`, `queries`, `logs` and `http-client` accept inclusive `since` / `until` on list calls. Dates are parsed by Carbon (`2026-02-24 15:00:00`, `-24 hours`, `today`). The search reads pages back to `since` (up to 50) and reports the next `before` cursor when it stops early. Not valid with `id`, `request_id` or `path`.
+**Time windows:** `requests`, `exceptions`, `queries`, `logs` and `http-client` accept inclusive `since` / `until` on list calls. Dates are parsed by Carbon (`2026-02-24 15:00:00`, `-24 hours`, `today`). The search reads pages back to `since` (up to 50) and reports the next `before` cursor when it stops early. Not valid with `id` or `request_id`; the `path` lookup of `queries` is excluded too (`requests` treats `path` as a filter and accepts it).
 
 ---
 

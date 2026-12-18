@@ -64,7 +64,7 @@ Only proceed with tool-driven analysis after installation/configuration is compl
 - `id` (string): fetch a specific entry when you already have its ID.
 - `limit` (integer, default 50; max 100 when enforced by implementation): cap result volume for focused analysis.
 - `request_id` (string): correlate entries that belong to the same HTTP request/batch context (available in selected tools).
-- `since` / `until` (string): inclusive time window on list calls of `requests`, `exceptions`, `queries`, `logs` and `http-client`. Anything Carbon can parse works (`2026-02-24 15:00:00`, `-24 hours`, `today`). Not valid with `id`, `request_id` or `path`.
+- `since` / `until` (string): inclusive time window on list calls of `requests`, `exceptions`, `queries`, `logs` and `http-client`. Anything Carbon can parse works (`2026-02-24 15:00:00`, `-24 hours`, `today`). Not valid with `id` or `request_id`; `path` is only excluded on `queries` (`requests` treats it as a filter).
 
 ### Request and performance analysis
 - `requests`: `method`, `status`, `path`, `include_related`, `include_queries`, `before`, `since`, `until`.

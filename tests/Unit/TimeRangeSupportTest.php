@@ -62,7 +62,7 @@ test('since must not be after until', function () {
     $harness->range(new Request(['since' => '-1 hour', 'until' => '-2 hours']));
 })->throws(InvalidArgumentException::class, 'since must be earlier than or equal to until');
 
-test('a bounded read keeps only entries inside the window and stops at since', function () {
+test('a bounded read keeps only entries inside the window', function () {
     $now = now();
     $entries = collect([
         timeRangeEntry('e-3', 3, $now->copy()->subMinutes(5)),
@@ -88,8 +88,64 @@ test('a bounded read keeps only entries inside the window and stops at since', f
     );
 
     expect(array_column($read['matches'], 'id'))->toBe(['e-3']);
+    expect($read['read'])->toBe(3);
+});
+
+test('a bounded read stops when a whole page is older than since', function () {
+    $now = now();
+    $entries = collect([
+        timeRangeEntry('e-2', 2, $now->copy()->subMinutes(90)),
+        timeRangeEntry('e-1', 1, $now->copy()->subMinutes(120)),
+    ]);
+
+    $repository = Mockery::mock(EntriesRepository::class);
+    $repository->shouldReceive('get')->andReturn($entries);
+
+    $harness = new TimeRangeSupportHarness();
+    $read = $harness->read(
+        $repository,
+        EntryType::EXCEPTION,
+        new Request(),
+        50,
+        null,
+        $now->copy()->subHour(),
+        null,
+        2
+    );
+
+    expect($read['matches'])->toBe([]);
     expect($read['exhausted'])->toBeTrue();
-    expect($read['pages'])->toBe(1);
+});
+
+test('a bounded read continues past one older entry, which sequence order does not forbid', function () {
+    $now = now();
+    $pageOne = collect([
+        timeRangeEntry('stored-late', 3, $now->copy()->subMinutes(120)),
+        timeRangeEntry('in-window', 2, $now->copy()->subMinutes(30)),
+    ]);
+    $pageTwo = collect([
+        timeRangeEntry('in-window-2', 1, $now->copy()->subMinutes(45)),
+    ]);
+
+    $repository = Mockery::mock(EntriesRepository::class);
+    $repository->shouldReceive('get')->andReturnUsing(fn(string $type, EntryQueryOptions $options) => $options->beforeSequence === null
+        ? $pageOne
+        : $pageTwo);
+
+    $harness = new TimeRangeSupportHarness();
+    $read = $harness->read(
+        $repository,
+        EntryType::EXCEPTION,
+        new Request(),
+        50,
+        null,
+        $now->copy()->subHour(),
+        null,
+        2
+    );
+
+    expect(array_column($read['matches'], 'id'))->toBe(['in-window', 'in-window-2']);
+    expect($read['exhausted'])->toBeTrue();
 });
 
 test('a bounded read walks further pages when the newest entries are past until', function () {
@@ -160,6 +216,13 @@ test('time ranges are refused on single entry lookups', function () {
     expect($harness->refuse(new Request(), 'id'))->toBeNull();
 });
 
+test('empty time boundaries are treated as unset by the refusal check', function () {
+    $harness = new TimeRangeSupportHarness();
+
+    expect($harness->refuse(new Request(['since' => '', 'until' => '']), 'id'))->toBeNull();
+    expect($harness->refuse(new Request(['since' => '-1 hour', 'until' => '']), 'id'))->toBeInstanceOf(Response::class);
+});
+
 test('the carry-on note reports the cursor when the window was not exhausted', function () {
     $harness = new TimeRangeSupportHarness();
     $note = $harness->note([
@@ -172,4 +235,64 @@ test('the carry-on note reports the cursor when the window was not exhausted', f
 
     expect($note)->toContain('Searched 100 exceptions across 1 page(s)');
     expect($note)->toContain('Pass before: 7 to search further back');
+});
+
+test('the carry-on note resumes after the last shown match when more matched than the limit', function () {
+    $harness = new TimeRangeSupportHarness();
+    $note = $harness->note([
+        'matches' => [
+            timeRangeEntry('e-3', 9, now()->subMinutes(3)),
+            timeRangeEntry('e-2', 8, now()->subMinutes(4)),
+            timeRangeEntry('e-1', 7, now()->subMinutes(5)),
+        ],
+        'read' => 100,
+        'pages' => 1,
+        'last' => timeRangeEntry('e-1', 7, now()->subMinutes(5)),
+        'exhausted' => false,
+    ], 1, 'exceptions');
+
+    expect($note)->toContain('Showing the first 1 of 3 matching exceptions');
+    expect($note)->toContain('Pass before: 9 to search further back');
+});
+
+test('the carry-on note gives no cursor once the search reached since', function () {
+    $harness = new TimeRangeSupportHarness();
+    $note = $harness->note([
+        'matches' => [],
+        'read' => 100,
+        'pages' => 1,
+        'last' => timeRangeEntry('e-1', 7, now()->subMinutes(5)),
+        'exhausted' => true,
+    ], 50, 'exceptions');
+
+    expect($note)->toContain('Searched 100 exceptions across 1 page(s)');
+    expect($note)->not->toContain('Pass before');
+});
+
+test('a search capped at its page limit still offers the cursor with no matches', function () {
+    $now = now();
+    $page = collect([
+        timeRangeEntry('e-2', 4, $now->copy()->addMinute()),
+        timeRangeEntry('e-1', 3, $now->copy()->addMinutes(2)),
+    ]);
+
+    $repository = Mockery::mock(EntriesRepository::class);
+    $repository->shouldReceive('get')->andReturn($page);
+
+    $harness = new TimeRangeSupportHarness();
+    $read = $harness->read(
+        $repository,
+        EntryType::EXCEPTION,
+        new Request(),
+        50,
+        null,
+        $now->copy()->subHours(2),
+        $now->copy()->subHour(),
+        2
+    );
+
+    expect($read['matches'])->toBe([]);
+    expect($read['pages'])->toBe(50);
+    expect($read['exhausted'])->toBeFalse();
+    expect($harness->note($read, 50, 'exceptions'))->toContain('Pass before: 3 to search further back');
 });

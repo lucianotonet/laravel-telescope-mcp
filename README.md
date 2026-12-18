@@ -332,8 +332,9 @@ entry pages until it passes `since` (up to 50 pages), so a narrow window is not
 limited to the most recent 100 entries. Filters such as `level`, `slow` and
 `status` still apply inside the window. The result says how far back the search
 got and, when it did not reach `since`, which `before` cursor to pass to keep
-going. `since`/`until` can't be combined with `id`, `request_id` or `path`
-lookups; `groupBy` aggregation is not part of this feature.
+going. `since`/`until` can't be combined with `id` or `request_id` lookups, nor
+with the `path` lookup of `queries` (`requests` treats `path` as a filter and
+accepts it); `groupBy` aggregation is not part of this feature.
 
 ### Natural Language Queries
 

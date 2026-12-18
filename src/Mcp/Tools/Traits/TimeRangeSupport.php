@@ -8,14 +8,20 @@ use Laravel\Mcp\Request;
 use Laravel\Mcp\Response;
 use Laravel\Telescope\Contracts\EntriesRepository;
 use Laravel\Telescope\Storage\EntryQueryOptions;
+use LucianoTonet\TelescopeMcp\Support\DateFormatter;
 
 /**
  * Read Telescope entries inside an explicit time window.
  *
  * `before` pages backwards through Telescope's own cursor; `since`/`until`
  * bound the window with dates parsed by Carbon. A bounded search reads several
- * windows when needed (a filter can leave a page with no matches) and stops as
- * soon as it passes `since`, runs out of entries, or hits the page safety cap.
+ * windows when needed (a filter can leave a page with no matches) and stops
+ * when it runs out of entries, reads a page entirely older than `since`, or
+ * hits the page safety cap.
+ *
+ * Telescope orders entries by sequence, not by recorded time, and buffered
+ * writes from concurrent requests can put an older date before a newer one,
+ * so one out-of-window entry never ends the scan by itself.
  */
 trait TimeRangeSupport
 {
@@ -37,6 +43,13 @@ trait TimeRangeSupport
         }
 
         return [$since, $until];
+    }
+
+    /** Whether the request carries a `since`/`until` the caller intends to use. */
+    protected function hasTimeBoundary(Request $request): bool
+    {
+        return in_array($request->get('since'), [null, ''], true) === false
+            || in_array($request->get('until'), [null, ''], true) === false;
     }
 
     /**
@@ -68,7 +81,7 @@ trait TimeRangeSupport
      */
     protected function refuseTimeRangeWith(Request $request, string $parameter): ?Response
     {
-        if ($request->get('since') === null && $request->get('until') === null) {
+        if (! $this->hasTimeBoundary($request)) {
             return null;
         }
 
@@ -115,6 +128,8 @@ trait TimeRangeSupport
             $pages++;
             $read += $entries->count();
             $last = $entries->last();
+            $dated = 0;
+            $older = 0;
 
             foreach ($entries as $entry) {
                 $at = $this->entryDate($entry);
@@ -124,13 +139,18 @@ trait TimeRangeSupport
                     continue;
                 }
 
+                $dated++;
+
                 if ($until !== null && $at->gt($until)) {
                     continue;
                 }
 
+                // One entry older than `since` does not end the scan: sequence
+                // order is not strictly chronological, so a later page can
+                // still hold in-window entries.
                 if ($since !== null && $at->lt($since)) {
-                    $exhausted = true;
-                    break;
+                    $older++;
+                    continue;
                 }
 
                 if ($filter !== null && ! $filter($entry)) {
@@ -140,7 +160,19 @@ trait TimeRangeSupport
                 $matches[] = $entry;
             }
 
-            if ($exhausted || $entries->count() < $window || $pages >= self::MAX_TIME_RANGE_PAGES) {
+            // A page that is entirely older than `since` says the window is
+            // behind us, and every page after it will be too.
+            if ($since !== null && $dated > 0 && $older === $dated) {
+                $exhausted = true;
+                break;
+            }
+
+            if ($entries->count() < $window) {
+                $exhausted = true;
+                break;
+            }
+
+            if ($pages >= self::MAX_TIME_RANGE_PAGES) {
                 break;
             }
 
@@ -185,8 +217,9 @@ trait TimeRangeSupport
     }
 
     /**
-     * Say how far a bounded search got and, when it did not reach `since`,
-     * which cursor to pass to continue.
+     * Say how far a bounded search got. When matches were cut by `limit`, the
+     * cursor resumes after the last one shown; otherwise, when the scan did
+     * not reach `since`, it continues from the last entry read.
      *
      * @param  array{matches: array<int, object>, read: int, pages: int, last: object|null, exhausted: bool}  $read
      */
@@ -196,19 +229,18 @@ trait TimeRangeSupport
             return '';
         }
 
-        $note = count($read['matches']) > $limit
-            ? "\nShowing the first {$limit} of " . count($read['matches']) . " matching {$noun}"
-            : "\nSearched {$read['read']} {$noun}";
+        $shown = min($limit, count($read['matches']));
 
-        $note .= " across {$read['pages']} page(s), back to "
-            . ($read['last'] !== null ? \LucianoTonet\TelescopeMcp\Support\DateFormatter::format($read['last']->createdAt ?? null) : 'Unknown')
-            . '.';
-
-        if ($read['exhausted']) {
-            return $note . "\n";
+        if ($shown > 0 && count($read['matches']) > $limit) {
+            $from = $read['matches'][$limit - 1];
+            $note = "\nShowing the first {$limit} of " . count($read['matches']) . " matching {$noun}, back to "
+                . DateFormatter::format($from->createdAt ?? null) . '.';
+            $sequence = $from->sequence ?? null;
+        } else {
+            $note = "\nSearched {$read['read']} {$noun} across {$read['pages']} page(s), back to "
+                . DateFormatter::format($read['last']?->createdAt ?? null) . '.';
+            $sequence = $read['exhausted'] ? null : ($read['last']?->sequence ?? null);
         }
-
-        $sequence = $read['last']->sequence ?? null;
 
         return $sequence === null
             ? $note . "\n"
