@@ -36,7 +36,7 @@ More on the roadmap: [N+1 detection](https://github.com/lucianotonet/laravel-tel
 > [!IMPORTANT]
 > The HTTP MCP endpoint is **not authenticated by default**. If you expose it online, enable authentication first (see "Secure Streamable HTTP in IDEs").
 
-**Status**: ✅ **19 MCP tools fully operational and integrated**
+**Status**: ✅ **20 MCP tools fully operational and integrated**
 
 ### What's New in v1.5
 
@@ -358,6 +358,34 @@ payload instead of every row. The default `mode: full` is unchanged, so clients
 that parse the full table and JSON are not affected. Summaries also work with
 the tools' filters and `request_id` lookups.
 
+### Trend analysis (`stats`)
+
+`stats` is an aggregation the Telescope dashboard does not offer: exact
+hourly/daily counts per entry type, computed with a single SQL `GROUP BY`
+over the entries table range-filtered on the indexed `created_at` column
+(not memory-sampled). Useful for "exceptions per hour over the last 24h" and
+rate checks after a deploy.
+
+```
+@laravel-telescope-mcp stats --group_by hour --since "-24 hours"
+@laravel-telescope-mcp stats --group_by day --type exception
+```
+
+Parameters: `group_by` (`hour`/`day`, default `hour`), optional `type` filter,
+and `since`/`until` (same date parsing as the time windows above; defaults to
+the last 24 hours). Windows are shown in the application timezone; an explicit
+offset or timezone in `since`/`until` is converted to it. The span is capped at
+31 days for hourly buckets and 366 days for daily buckets. Windows starting
+or ending inside a daylight-saving fallback hour in the application timezone
+are rejected because stored timestamps are wall-clock strings; windows that
+span the entire repeated hour are allowed (hourly output notes that both
+occurrences share that bucket).
+
+Counts follow Telescope's listing filter (`should_display_on_index = true`):
+entries hidden from the index — such as older occurrences of a repeated
+exception class, which Telescope collapses into its latest occurrence — are
+excluded, so past buckets can undercount repeated exceptions.
+
 ### Natural Language Queries
 
 * *"Show me the last 5 error logs from the application"*
@@ -369,7 +397,7 @@ The AI will automatically use the appropriate MCP tools to fetch and analyze the
 
 ## Available Tools
 
-All 19 MCP tools are fully operational and provide structured responses with both human-readable text and JSON data.
+All 20 MCP tools are fully operational and provide structured responses with both human-readable text and JSON data.
 
 | Tool | Status | Description | Key Parameters |
 | ---- | ------ | ----------- | -------------- |
@@ -397,11 +425,12 @@ All 19 MCP tools are fully operational and provide structured responses with bot
 | **Gates** | ✅ | Records authorization checks | `id`, `limit`, `ability`, `result`, `before` |
 | **Batches** | ✅ | Lists and analyzes batch operations | `id`, `limit`, `status`, `name`, `before` |
 | **Prune** | ✅ | Removes old Telescope entries | `hours` |
+| **Stats** | ✅ | Aggregates entries into hourly/daily counts per type (trend analysis) | `group_by` (`hour`/`day`), `type`, `since`, `until` |
 
 ## Current Status & Features
 
 ### ✅ **MCP Integration Status**
-- **19 MCP tools operational**: All major Telescope features are now accessible via MCP
+- **20 MCP tools operational**: All major Telescope features are now accessible via MCP
 - **Native Cursor integration**: Tools work directly within Cursor without external commands
 - **Structured responses**: Each tool returns both human-readable text and JSON data
 - **Real-time data access**: Direct access to Telescope telemetry without HTTP requests

@@ -67,7 +67,14 @@ trait TimeRangeSupport
         }
 
         try {
-            return Carbon::parse($value);
+            // Telescope stores `created_at` strings in the app timezone.
+            // Parse naive strings in it (even when PHP's default timezone
+            // differs), honour an explicit offset/timezone in the input, and
+            // convert to the app timezone so the bound names the intended
+            // instant rather than its local wall-clock string.
+            $timezone = config('app.timezone', 'UTC');
+
+            return Carbon::parse($value, $timezone)->setTimezone($timezone);
         } catch (\Throwable $e) {
             throw new \InvalidArgumentException(
                 "Invalid time value '{$value}'. Use a date Carbon can parse, e.g. '2026-02-24 15:30:00' or '-24 hours'."
