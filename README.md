@@ -375,9 +375,11 @@ Parameters: `group_by` (`hour`/`day`, default `hour`), optional `type` filter,
 and `since`/`until` (same date parsing as the time windows above; defaults to
 the last 24 hours). Windows are shown in the application timezone; an explicit
 offset or timezone in `since`/`until` is converted to it. The span is capped at
-31 days for hourly buckets and 366 days for daily buckets, and windows that
-overlap a daylight-saving fallback hour in the application timezone are
-rejected because stored timestamps are wall-clock strings.
+31 days for hourly buckets and 366 days for daily buckets. Windows starting
+or ending inside a daylight-saving fallback hour in the application timezone
+are rejected because stored timestamps are wall-clock strings; windows that
+span the entire repeated hour are allowed (hourly output notes that both
+occurrences share that bucket).
 
 Counts follow Telescope's listing filter (`should_display_on_index = true`):
 entries hidden from the index — such as older occurrences of a repeated

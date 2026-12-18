@@ -54,13 +54,16 @@ class StatsTool extends Tool
                 return Response::error("Error: group_by must be 'hour' or 'day'.");
             }
 
-            if ($this->windowCrossesFallbackHour($since, $until)) {
-                return Response::error('Error: window overlaps a daylight-saving fallback hour in the application timezone and cannot be represented against stored timestamps; narrow since/until.');
-            }
-
             $maxDays = $groupBy === 'day' ? self::MAX_DAY_WINDOW_DAYS : self::MAX_HOUR_WINDOW_DAYS;
             if ($until->gt($since->copy()->addDays($maxDays))) {
                 return Response::error("Error: window too large for {$groupBy} buckets (max {$maxDays} days); narrow since/until.");
+            }
+
+            $lowerBound = $this->sqlLowerBound($since);
+            $upperBound = $until->format('Y-m-d H:i:s');
+            $dstFallback = $this->fallbackHourOverlap($since, $until, $lowerBound, $upperBound);
+            if ($dstFallback === 'boundary') {
+                return Response::error('Error: since or until falls inside a daylight-saving fallback hour in the application timezone and cannot be represented unambiguously against stored timestamps; narrow or widen the window past that hour.');
             }
 
             $type = $request->get('type');
@@ -68,7 +71,7 @@ class StatsTool extends Tool
                 return Response::error('Error: type must be a string.');
             }
 
-            return $this->render($request, $since, $until, $groupBy, $type);
+            return $this->render($request, $since, $until, $groupBy, $type, $dstFallback === 'spanned');
         } catch (\Throwable $e) {
             return Response::error('Error: ' . $e->getMessage());
         }
@@ -80,23 +83,16 @@ class StatsTool extends Tool
             'group_by' => $schema->string()->enum(['hour', 'day'])->default('hour')->description('Bucket size for the counts'),
             'type' => $schema->string()->description('Count only this entry type (e.g. exception, request, query). Omit for all types'),
             'since' => $schema->string()->description('Start of the window (anything Carbon can parse, e.g. "2026-02-24 15:00:00" or "-24 hours"). Defaults to 24 hours ago; max span is 31 days for hourly buckets and 366 days for daily buckets'),
-            'until' => $schema->string()->description('End of the window. Defaults to now; windows overlapping a daylight-saving fallback hour in the app timezone are rejected'),
+            'until' => $schema->string()->description('End of the window. Defaults to now; windows starting or ending inside a daylight-saving fallback hour in the app timezone are rejected'),
         ];
     }
 
-    protected function render(Request $request, $since, $until, string $groupBy, ?string $type): Response
+    protected function render(Request $request, $since, $until, string $groupBy, ?string $type, bool $spansFallbackHour = false): Response
     {
         $connection = $this->getTelescopeConnection();
         $bucketExpression = $this->bucketExpression($connection, $groupBy);
 
-        // Stored timestamps have whole-second precision: a fractional lower
-        // bound rounds up to the next second (so an entry in the preceding
-        // second is excluded), while a fractional upper bound floors and
-        // keeps whole-second bounds inclusive.
-        $lowerBound = $since->format('Y-m-d H:i:s');
-        if ((int) $since->format('u') > 0) {
-            $lowerBound = $since->copy()->startOfSecond()->addSecond()->format('Y-m-d H:i:s');
-        }
+        $lowerBound = $this->sqlLowerBound($since);
         $upperBound = $until->format('Y-m-d H:i:s');
 
         $query = DB::connection($connection)->table('telescope_entries')
@@ -141,7 +137,11 @@ class StatsTool extends Tool
         $output = "Telescope Entry Counts ({$label}, {$scope}):\n\n";
         $output .= "Window: {$sinceDisplay} → {$untilDisplay} ({$timezone})\n";
         $output .= "Exact SQL aggregation over the entries table.\n";
-        $output .= "Counts only entries Telescope keeps on its index (should_display_on_index); repeated exceptions collapse into their latest occurrence, so older buckets may undercount them.\n\n";
+        $output .= "Counts only entries Telescope keeps on its index (should_display_on_index); repeated exceptions collapse into their latest occurrence, so older buckets may undercount them.\n";
+        if ($spansFallbackHour && $groupBy === 'hour') {
+            $output .= "Note: this window spans a daylight-saving fallback hour; both occurrences of that repeated local hour are combined in the same hourly bucket.\n";
+        }
+        $output .= "\n";
 
         if ($buckets === []) {
             $output .= "No entries found in the window.\n";
@@ -178,18 +178,35 @@ class StatsTool extends Tool
     }
 
     /**
-     * Telescope stores `created_at` as naive wall-clock strings in the app
-     * timezone. A daylight-saving fallback repeats a local hour, so a SQL
-     * range over wall-clock strings can invert or match the wrong occurrence;
-     * reject any window overlapping that repeated hour.
+     * Stored timestamps have whole-second precision: a fractional lower bound
+     * rounds up to the next second (so an entry in the preceding second is
+     * excluded), while whole-second bounds stay inclusive.
      */
-    protected function windowCrossesFallbackHour(Carbon $since, Carbon $until): bool
+    protected function sqlLowerBound(Carbon $since): string
+    {
+        if ((int) $since->format('u') > 0) {
+            return $since->copy()->startOfSecond()->addSecond()->format('Y-m-d H:i:s');
+        }
+
+        return $since->format('Y-m-d H:i:s');
+    }
+
+    /**
+     * Telescope stores `created_at` as naive wall-clock strings in the app
+     * timezone. When a boundary falls inside a daylight-saving fallback hour
+     * (or the formatted bounds invert), SQL cannot isolate the requested
+     * instant — return 'boundary' so the caller gets an error. When the window
+     * completely spans the repeated hour, every entry in both occurrences is
+     * safely included — return 'spanned' so hourly output can note the merge.
+     *
+     * @return 'none'|'spanned'|'boundary'
+     */
+    protected function fallbackHourOverlap(Carbon $since, Carbon $until, string $lowerBound, string $upperBound): string
     {
         $localSince = $since->format('Y-m-d H:i:s');
-        $localUntil = $until->format('Y-m-d H:i:s');
 
-        if ($localSince > $localUntil) {
-            return true;
+        if ($localSince > $upperBound) {
+            return 'boundary';
         }
 
         try {
@@ -198,12 +215,14 @@ class StatsTool extends Tool
                 $until->getTimestamp() + 86400
             );
         } catch (\Throwable $e) {
-            return false;
+            return 'none';
         }
 
         if (! is_array($transitions) || count($transitions) < 2) {
-            return false;
+            return 'none';
         }
+
+        $spanned = false;
 
         for ($i = 1; $i < count($transitions); $i++) {
             $oldOffset = $transitions[$i - 1]['offset'];
@@ -218,12 +237,18 @@ class StatsTool extends Tool
             $repeatedStart = gmdate('Y-m-d H:i:s', $transitions[$i]['ts'] + $newOffset);
             $repeatedEnd = gmdate('Y-m-d H:i:s', $transitions[$i]['ts'] + $oldOffset);
 
-            if ($localSince < $repeatedEnd && $localUntil >= $repeatedStart) {
-                return true;
+            $inRepeated = fn(string $value): bool => $value >= $repeatedStart && $value < $repeatedEnd;
+
+            if ($inRepeated($localSince) || $inRepeated($lowerBound) || $inRepeated($upperBound)) {
+                return 'boundary';
+            }
+
+            if ($localSince < $repeatedStart && $upperBound >= $repeatedEnd) {
+                $spanned = true;
             }
         }
 
-        return false;
+        return $spanned ? 'spanned' : 'none';
     }
 
     /**

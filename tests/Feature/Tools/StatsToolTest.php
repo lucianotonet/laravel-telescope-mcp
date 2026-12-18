@@ -214,8 +214,21 @@ test('stats tool rounds a fractional lower bound up and keeps whole seconds incl
         ->not->toContain('exception 2');
 });
 
-test('stats tool rejects windows overlapping a daylight-saving fallback hour', function () {
+test('stats tool rejects boundaries inside a daylight-saving fallback hour but allows spanning it', function () {
     config(['app.timezone' => 'America/New_York']);
+
+    TelescopeTestHelpers::createTelescopeEntry([
+        'type' => 'exception',
+        'created_at' => '2026-11-01 00:45:00',
+    ]);
+    TelescopeTestHelpers::createTelescopeEntry([
+        'type' => 'exception',
+        'created_at' => '2026-11-01 01:30:00',
+    ]);
+    TelescopeTestHelpers::createTelescopeEntry([
+        'type' => 'exception',
+        'created_at' => '2026-11-01 02:15:00',
+    ]);
 
     // 2026-11-01: 02:00 EDT falls back to 01:00 EST, repeating 01:00-01:59.
     $inverted = (new StatsTool())->handle(new Request([
@@ -231,6 +244,38 @@ test('stats tool rejects windows overlapping a daylight-saving fallback hour', f
     ]));
     expect($secondOccurrence->isError())->toBeTrue();
 
+    $endInFallback = (new StatsTool())->handle(new Request([
+        'since' => '2026-11-01T00:30:00-04:00',
+        'until' => '2026-11-01T01:20:00-04:00',
+    ]));
+    expect($endInFallback->isError())->toBeTrue();
+
+    $roundedIntoFallback = (new StatsTool())->handle(new Request([
+        'since' => '2026-11-01T00:59:59.500000-04:00',
+        'until' => '2026-11-01T02:30:00-05:00',
+    ]));
+    expect($roundedIntoFallback->isError())->toBeTrue();
+
+    $spannedHourly = (new StatsTool())->handle(new Request([
+        'since' => '2026-11-01T00:30:00-04:00',
+        'until' => '2026-11-01T02:30:00-05:00',
+    ]));
+    expect($spannedHourly->isError())->toBeFalse();
+    expect($spannedHourly->content()->toArray()['text'] ?? '')
+        ->toContain('Window: 2026-11-01 00:30:00 → 2026-11-01 02:30:00 (America/New_York)')
+        ->toContain('both occurrences of that repeated local hour are combined')
+        ->toContain('2026-11-01 01');
+
+    $spannedDaily = (new StatsTool())->handle(new Request([
+        'group_by' => 'day',
+        'since' => '2026-10-31 00:00:00',
+        'until' => '2026-11-02 00:00:00',
+    ]));
+    $dailyText = $spannedDaily->content()->toArray()['text'] ?? '';
+    expect($spannedDaily->isError())->toBeFalse();
+    expect($dailyText)->toContain('exception 3')
+        ->not->toContain('both occurrences of that repeated local hour are combined');
+
     $unaffected = (new StatsTool())->handle(new Request([
         'since' => '2026-11-01T00:30:00-04:00',
         'until' => '2026-11-01T00:45:00-04:00',
@@ -238,6 +283,18 @@ test('stats tool rejects windows overlapping a daylight-saving fallback hour', f
     expect($unaffected->isError())->toBeFalse();
     expect($unaffected->content()->toArray()['text'] ?? '')
         ->toContain('Window: 2026-11-01 00:30:00 → 2026-11-01 00:45:00 (America/New_York)');
+});
+
+test('stats tool checks window span cap before DST transition inspection', function () {
+    config(['app.timezone' => 'America/New_York']);
+
+    $response = (new StatsTool())->handle(new Request([
+        'since' => '2026-10-01 00:00:00',
+        'until' => '2026-11-02 00:00:00', // 32 days, spans DST fallback
+    ]));
+    expect($response->isError())->toBeTrue();
+    expect($response->content()->toArray()['text'] ?? '')
+        ->toContain('window too large for hour buckets (max 31 days)');
 });
 
 test('stats tool caps the window span per bucket size', function () {
