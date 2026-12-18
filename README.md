@@ -13,6 +13,16 @@ An extension for Laravel Telescope that exposes telemetry data via the Model Con
 
 Telescope MCP exposes all Laravel Telescope telemetry data via the Model Context Protocol (MCP), enabling AI assistants to directly access and analyze application metrics. This provides developers with instant insights into logs, slow queries, HTTP requests, exceptions, jobs, and more through natural language queries.
 
+### Beyond the Telescope dashboard
+
+On top of exposing every Telescope entry type, the package derives answers the Telescope dashboard itself does not offer — always from data Telescope already records, nothing invented:
+
+- **Incident time windows** — ask for the exact window ("exceptions between 15:00 and 16:00", "errors from the last 24 hours") instead of paging through recent entries and reading timestamps by eye. [`since` / `until`](#time-windows-since--until) on `requests`, `exceptions`, `queries`, `logs` and `http-client`.
+- **Compact summaries** — [`mode: summary`](#compact-summaries-mode-summary) turns a 60KB list of rows into "22 requests: 68% 200, 14% 500, …" plus the three most recent examples, keeping every AI conversation lean.
+- **Never skip anything silently** — every search reports how far back it scanned and gives the cursor to continue, so a filter or window never hides matches.
+
+More on the roadmap: [N+1 detection](https://github.com/lucianotonet/laravel-telescope-mcp/issues/42), [per-user activity](https://github.com/lucianotonet/laravel-telescope-mcp/issues/43) and [hourly/daily trends](https://github.com/lucianotonet/laravel-telescope-mcp/issues/44).
+
 ## Requirements
 
 - PHP 8.3+
@@ -28,16 +38,15 @@ Telescope MCP exposes all Laravel Telescope telemetry data via the Model Context
 
 **Status**: ✅ **19 MCP tools fully operational and integrated**
 
-### What's New in v1.0
+### What's New in v1.5
 
-🎉 **Now powered by the official [Laravel/MCP](https://github.com/laravel/mcp) package!**
+🔍 **Time windows and compact summaries — the two most requested features**
 
-- Built on Laravel's official MCP framework for better maintainability and long-term support
-- Improved architecture with cleaner tool definitions using `Laravel\Mcp\Server\Tool`
-- Enhanced schema validation with `JsonSchema` builder
-- Better request handling with `Laravel\Mcp\Request` and `Laravel\Mcp\Response`
-- Full backward compatibility maintained - all 19 tools work identically
-- Ready for future Laravel/MCP features (Resources, Prompts, OAuth authentication)
+- `since`/`until` on `requests`, `exceptions`, `queries`, `logs` and `http-client`: query the exact incident window with any Carbon-parsable date (ISO-8601, `-24 hours`, `today`)
+- `mode: summary`: counts by exception class, log level, status code or SQL shape plus three recent examples, instead of 12-62KB responses
+- Both compose with the existing filters and report the cursor to continue searching
+
+See [CHANGELOG](CHANGELOG.md) for details. (The v1.x architecture — official [Laravel/MCP](https://github.com/laravel/mcp) integration — is documented there too.)
 
 ## Quick Start
  
