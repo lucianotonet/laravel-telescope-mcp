@@ -1,5 +1,6 @@
 <?php
 
+use Illuminate\Support\Facades\DB;
 use Laravel\Mcp\Request;
 use LucianoTonet\TelescopeMcp\Mcp\Tools\StatsTool;
 use Tests\Helpers\TelescopeTestHelpers;
@@ -103,6 +104,23 @@ test('stats tool converts a timezone offset to the application timezone', functi
         ->toContain('2026-12-18 18')
         ->toContain('exception 1');
 });
+
+test('stats bucket expression adapts to each database driver', function (string $driver, string $groupBy, string $expected) {
+    DB::shouldReceive('connection')->andReturnSelf();
+    DB::shouldReceive('getDriverName')->andReturn($driver);
+
+    $tool = new StatsTool();
+    $method = new ReflectionMethod($tool, 'bucketExpression');
+    $method->setAccessible(true);
+
+    expect($method->invoke($tool, 'mysql', $groupBy))->toBe($expected);
+})->with([
+    'mysql hour' => ['mysql', 'hour', 'SUBSTR(created_at, 1, 13)'],
+    'sqlite day' => ['sqlite', 'day', 'SUBSTR(created_at, 1, 10)'],
+    'postgres hour' => ['pgsql', 'hour', 'SUBSTRING(CAST(created_at AS TEXT), 1, 13)'],
+    'sql server hour' => ['sqlsrv', 'hour', 'CONVERT(VARCHAR(13), created_at, 120)'],
+    'sql server day' => ['sqlsrv', 'day', 'CONVERT(VARCHAR(10), created_at, 120)'],
+]);
 
 test('stats tool reports an empty window honestly', function () {
     $response = (new StatsTool())->handle(new Request(['since' => '2030-01-01', 'until' => '2030-01-02']));

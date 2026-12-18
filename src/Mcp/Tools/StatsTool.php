@@ -139,7 +139,9 @@ class StatsTool extends Tool
 
         return match ($driver) {
             'pgsql' => "SUBSTRING(CAST(created_at AS TEXT), 1, {$length})",
-            'sqlsrv' => "SUBSTRING(CAST(created_at AS VARCHAR(32)), 1, {$length})",
+            // CONVERT style 120 is ISO (`yyyy-mm-dd hh:mi:ss`); a plain cast
+            // to VARCHAR uses the locale style (e.g. `Dec 18 2026 ...`).
+            'sqlsrv' => "CONVERT(VARCHAR({$length}), created_at, 120)",
             default => "SUBSTR(created_at, 1, {$length})",
         };
     }
