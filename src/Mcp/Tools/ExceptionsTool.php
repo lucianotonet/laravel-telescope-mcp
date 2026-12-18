@@ -109,7 +109,7 @@ class ExceptionsTool extends Tool
         }
 
         if ($this->summaryRequested($request)) {
-            return $this->summaryResponse('Application Exceptions', $exceptions, 'class', 'message');
+            return $this->summaryResponse('Application Exceptions', $exceptions, 'class', 'message', [], null, 'occurred_at');
         }
 
         $table = "Application Exceptions:\n\n";
@@ -191,7 +191,7 @@ class ExceptionsTool extends Tool
             return $this->summaryResponse('Exceptions for Request', $exceptions, 'class', 'message', [
                 'request_id' => $requestId,
                 'batch_id' => $batchId,
-            ]);
+            ], null, 'occurred_at');
         }
 
         $table = "Exceptions for Request: {$requestId}\n";

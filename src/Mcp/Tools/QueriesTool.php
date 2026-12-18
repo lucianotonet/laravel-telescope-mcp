@@ -129,7 +129,7 @@ class QueriesTool extends Tool
                 'Database Queries',
                 $queries,
                 'sql',
-                'sql',
+                'duration',
                 [],
                 fn($sql) => strtoupper(ResultSummarizer::short($sql, 60))
             );
@@ -225,7 +225,7 @@ class QueriesTool extends Tool
         }
 
         if ($this->summaryRequested($request)) {
-            return $this->summaryResponse('Queries for Request', $queries, 'sql', 'sql', [
+            return $this->summaryResponse('Queries for Request', $queries, 'sql', 'duration', [
                 'request_id' => $requestId,
                 'batch_id' => $batchId,
             ], fn($sql) => strtoupper(ResultSummarizer::short($sql, 60)));

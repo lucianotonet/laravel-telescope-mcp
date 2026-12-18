@@ -30,7 +30,8 @@ trait SummarySupport
         string $groupBy,
         string $labelField,
         array $context = [],
-        ?callable $groupKey = null
+        ?callable $groupKey = null,
+        string $atField = 'created_at'
     ): Response {
         $summary = ResultSummarizer::summarize($rows, $groupBy, 3, $groupKey);
         $total = $summary['total'];
@@ -48,7 +49,7 @@ trait SummarySupport
         foreach ($summary['recent'] as $row) {
             $key = ResultSummarizer::short($row[$groupBy] ?? 'Unknown', 60);
             $label = ResultSummarizer::short($row[$labelField] ?? '');
-            $at = ResultSummarizer::short($row['created_at'] ?? 'Unknown', 19);
+            $at = ResultSummarizer::short($row[$atField] ?? $row['created_at'] ?? 'Unknown', 19);
             $output .= "- [{$at}] {$key}: {$label}\n";
         }
 

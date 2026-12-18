@@ -36,6 +36,7 @@ test('exceptions summary shows a breakdown instead of every row', function () {
         ->toContain('Most recent 3')
         ->toContain('Fourth failure')
         ->not->toContain('First failure')
+        ->not->toContain('[Unknown]')
         ->toContain('"total": 4');
 });
 
