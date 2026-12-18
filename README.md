@@ -320,6 +320,9 @@ Once connected, you can use the MCP tools directly in your AI assistant:
 
 # Error logs from the last 24 hours (relative dates are parsed by Carbon)
 @laravel-telescope-mcp logs --level error --since "-24 hours"
+
+# Compact breakdown instead of a large list of exception rows
+@laravel-telescope-mcp exceptions --mode summary --limit 50
 ```
 
 ### Time windows (`since` / `until`)
@@ -335,10 +338,6 @@ got and, when it did not reach `since`, which `before` cursor to pass to keep
 going. `since`/`until` can't be combined with `id` or `request_id` lookups, nor
 with the `path` lookup of `queries` (`requests` treats `path` as a filter and
 accepts it); `groupBy` aggregation is not part of this feature.
-
-# Compact breakdown instead of a large list of exception rows
-@laravel-telescope-mcp exceptions --mode summary --limit 50
-```
 
 ### Compact summaries (`mode: summary`)
 

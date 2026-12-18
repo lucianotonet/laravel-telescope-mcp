@@ -108,7 +108,18 @@ class HttpClientTool extends Tool
         }
 
         if ($this->summaryRequested($request)) {
-            return $this->summaryResponse('HTTP Client Requests', $requests, 'status', 'url');
+            return $this->summaryResponse(
+                'HTTP Client Requests',
+                $requests,
+                'status',
+                'url',
+                [],
+                null,
+                'created_at',
+                $bounded
+                    ? $this->timeRangeNote($read, $limit, 'requests')
+                    : $this->carryOnNote($read, $limit, 'requests')
+            );
         }
 
         $table = "HTTP Client Requests:\n\n";

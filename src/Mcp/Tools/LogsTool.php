@@ -117,7 +117,18 @@ class LogsTool extends Tool
         }
 
         if ($this->summaryRequested($request)) {
-            return $this->summaryResponse('Log Entries', $logs, 'level', 'message');
+            return $this->summaryResponse(
+                'Log Entries',
+                $logs,
+                'level',
+                'message',
+                [],
+                null,
+                'created_at',
+                $bounded
+                    ? $this->timeRangeNote($read, $limit, 'log entries')
+                    : $this->carryOnNote($read, $limit, 'log entries')
+            );
         }
 
         $table = "Log Entries:\n\n";

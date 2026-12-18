@@ -109,7 +109,16 @@ class ExceptionsTool extends Tool
         }
 
         if ($this->summaryRequested($request)) {
-            return $this->summaryResponse('Application Exceptions', $exceptions, 'class', 'message', [], null, 'occurred_at');
+            return $this->summaryResponse(
+                'Application Exceptions',
+                $exceptions,
+                'class',
+                'message',
+                [],
+                null,
+                'occurred_at',
+                $bounded ? $this->timeRangeNote($read, $limit, 'exceptions') : ''
+            );
         }
 
         $table = "Application Exceptions:\n\n";

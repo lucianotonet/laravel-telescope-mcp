@@ -119,7 +119,18 @@ class RequestsTool extends Tool
         }
 
         if ($this->summaryRequested($request)) {
-            return $this->summaryResponse('HTTP Requests', $requests, 'status', 'uri');
+            return $this->summaryResponse(
+                'HTTP Requests',
+                $requests,
+                'status',
+                'uri',
+                [],
+                null,
+                'created_at',
+                $bounded
+                    ? $this->timeRangeNote($read, $limit, 'requests')
+                    : $this->carryOnNote($read, $limit, 'requests')
+            );
         }
 
         $table = "HTTP Requests:\n\n";

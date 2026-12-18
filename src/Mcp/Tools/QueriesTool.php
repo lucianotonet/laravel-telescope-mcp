@@ -131,7 +131,11 @@ class QueriesTool extends Tool
                 'sql',
                 'duration',
                 [],
-                fn($sql) => strtoupper(ResultSummarizer::short($sql, 60))
+                [ResultSummarizer::class, 'shape'],
+                'created_at',
+                $bounded
+                    ? $this->timeRangeNote($read, $limit, 'queries')
+                    : $this->carryOnNote($read, $limit, 'queries')
             );
         }
 
@@ -228,7 +232,7 @@ class QueriesTool extends Tool
             return $this->summaryResponse('Queries for Request', $queries, 'sql', 'duration', [
                 'request_id' => $requestId,
                 'batch_id' => $batchId,
-            ], fn($sql) => strtoupper(ResultSummarizer::short($sql, 60)));
+            ], [ResultSummarizer::class, 'shape']);
         }
 
         // Tabular formatting with request context

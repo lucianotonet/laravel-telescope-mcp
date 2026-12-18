@@ -31,9 +31,10 @@ trait SummarySupport
         string $labelField,
         array $context = [],
         ?callable $groupKey = null,
-        string $atField = 'created_at'
+        string $atField = 'created_at',
+        string $scanNote = ''
     ): Response {
-        $summary = ResultSummarizer::summarize($rows, $groupBy, 3, $groupKey);
+        $summary = ResultSummarizer::summarize($rows, $groupBy, 3, $groupKey, $atField);
         $total = $summary['total'];
 
         $output = "{$heading} (summary):\n\n";
@@ -53,11 +54,15 @@ trait SummarySupport
             $output .= "- [{$at}] {$key}: {$label}\n";
         }
 
+        $output .= $scanNote;
         $output .= "\nTip: omit mode=summary to get the full table and JSON data.";
 
         $json = array_merge([
             'total' => $total,
-            'breakdown' => $summary['breakdown'],
+            // PHP turns numeric string keys into integers, which json_encode()
+            // would print as a list; an object cast keeps every status/class
+            // label explicit, and empty breakdowns always encode as {}.
+            'breakdown' => (object) $summary['breakdown'],
             'recent' => $summary['recent'],
         ], $context);
 

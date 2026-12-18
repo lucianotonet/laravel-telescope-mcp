@@ -34,8 +34,8 @@ test('exceptions summary shows a breakdown instead of every row', function () {
         ->toContain('Breakdown by class')
         ->toContain('RuntimeException: 2 (50.0%)')
         ->toContain('Most recent 3')
-        ->toContain('Fourth failure')
-        ->not->toContain('First failure')
+        ->toContain('First failure')
+        ->not->toContain('Fourth failure')
         ->not->toContain('[Unknown]')
         ->toContain('"total": 4');
 });
@@ -109,4 +109,45 @@ test('requests and http client summaries group by status code', function () {
 
     expect($requestText)->toContain('Breakdown by status')->toContain('200: 1 (50.0%)');
     expect($clientText)->toContain('Breakdown by status')->toContain('500: 1 (50.0%)');
+});
+
+test('a summary keeps the scan note when its filter matched nothing', function () {
+    $entries = collect([
+        summaryEntry('req-3', 3, 'request', ['method' => 'GET', 'uri' => '/a', 'response_status' => 200]),
+        summaryEntry('req-2', 2, 'request', ['method' => 'GET', 'uri' => '/b', 'response_status' => 200]),
+        summaryEntry('req-1', 1, 'request', ['method' => 'GET', 'uri' => '/c', 'response_status' => 200]),
+    ]);
+
+    $repository = Mockery::mock(EntriesRepository::class);
+    $repository->shouldReceive('get')->andReturnUsing(fn(string $type, EntryQueryOptions $options) => $entries->take($options->limit));
+
+    $text = (new RequestsTool())->handle(new Request([
+        'mode' => 'summary',
+        'status' => 500,
+        'since' => '-1 hour',
+        'limit' => 1,
+    ]), $repository)->content()->toArray()['text'] ?? '';
+
+    expect($text)->toContain('Scanned 0 entries.')
+        ->toContain('Searched 3 requests across 1 page(s)')
+        ->toContain('"breakdown": {}');
+});
+
+test('a summary samples the most recent entries even when they were read last', function () {
+    // Simulate getEntriesByBatchId order: ascending sequence, oldest recorded
+    // time first, so the most recent entries are the last ones read.
+    $entries = collect([
+        new EntryResult('log-1', 1, 'batch-1', 'log', null, ['level' => 'info', 'message' => 'Read first, oldest'], now()->subMinutes(30), []),
+        new EntryResult('log-2', 2, 'batch-1', 'log', null, ['level' => 'warning', 'message' => 'Middle'], now()->subMinutes(20), []),
+        new EntryResult('log-3', 3, 'batch-1', 'log', null, ['level' => 'error', 'message' => 'Read last, newest'], now()->subMinutes(10), []),
+    ]);
+
+    $repository = Mockery::mock(EntriesRepository::class);
+    $repository->shouldReceive('get')->andReturn($entries);
+
+    $text = (new LogsTool())->handle(new Request(['mode' => 'summary']), $repository)->content()->toArray()['text'] ?? '';
+
+    expect($text)->toContain('Read last, newest')->toContain('Middle')->toContain('Read first, oldest');
+    expect(strpos($text, 'Read last, newest') < strpos($text, 'Middle'))->toBeTrue();
+    expect(strpos($text, 'Middle') < strpos($text, 'Read first, oldest'))->toBeTrue();
 });
