@@ -2,6 +2,11 @@
 
 All notable changes to `laravel-telescope-mcp` will be documented in this file.
 
+## [Unreleased]
+
+### Added
+- `overview` tool (21st): the full incident picture in one call — exact per-type counts (indexed SQL), top exception classes, the slowest request and failed jobs for a `since`/`until` window (default last 24 hours), with suggested next steps. Counts are exact; the content-derived parts state how many entries they scanned. (#41)
+
 ## [1.5.0] - 2026-12-18
 
 ### Added

@@ -1,11 +1,26 @@
 # Telescope MCP Tools Reference
 
-Complete parameter documentation for all 19 MCP tools. Each tool queries Laravel Telescope's recorded entries.
+Complete parameter documentation for all 21 MCP tools. Each tool queries Laravel Telescope's recorded entries.
 
 **Global constraints:** All `limit` parameters cap at 100. All tools return combined human-readable (ASCII table) and structured (JSON) output.
 
 **Time windows:** `requests`, `exceptions`, `queries`, `logs` and `http-client` accept inclusive `since` / `until` on list calls. Dates are parsed by Carbon (`2026-02-24 15:00:00`, `-24 hours`, `today`). The search reads pages back to `since` (up to 50) and reports the next `before` cursor when it stops early. Not valid with `id` or `request_id`; the `path` lookup of `queries` is excluded too (`requests` treats `path` as a filter and accepts it).
 **Compact output:** `requests`, `exceptions`, `queries`, `logs` and `http-client` accept `mode: summary` on list calls: counts grouped by class/level/status/SQL shape plus three recent examples, with a compact JSON payload. `mode: full` (the default) keeps the existing table and complete JSON.
+
+---
+
+## overview
+
+Full picture of Telescope activity for a window in one call: exact per-type counts (SQL), top exception classes, the slowest request and failed jobs.
+
+| Parameter | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `since` | string | −24 hours | Start of the window (Carbon-parsable) |
+| `until` | string | now | End of the window (Carbon-parsable) |
+
+**Note:** counts are exact (SQL); the derived parts (top exceptions, slowest request, failed jobs) scan entries like the list tools do and the output states how many were scanned.
+
+**When to use:** the first call in any incident triage, before drilling into specific tools.
 
 ---
 

@@ -37,7 +37,11 @@ php artisan telescope-mcp:install
 
 Only proceed with tool-driven analysis after installation/configuration is complete.
 
-## Actual toolset (19 tools)
+## Start here: overview
+When asked "what is going on?", run `overview` first (`since`/`until`, default last 24h): exact per-type counts, top exception classes, the slowest request and failed jobs in one call. Then drill into the specific tools.
+
+## Actual toolset (21 tools)
+- `overview`
 - `requests`
 - `logs`
 - `exceptions`

@@ -59,6 +59,7 @@ test('telescope server registers all expected tools', function () {
         \LucianoTonet\TelescopeMcp\Mcp\Tools\ScheduleTool::class,
         \LucianoTonet\TelescopeMcp\Mcp\Tools\ViewsTool::class,
         \LucianoTonet\TelescopeMcp\Mcp\Tools\PruneTool::class,
+        \LucianoTonet\TelescopeMcp\Mcp\Tools\OverviewTool::class,
     ];
 
     expect($tools)->toHaveCount(count($expectedTools));
