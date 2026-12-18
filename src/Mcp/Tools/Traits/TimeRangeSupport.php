@@ -1,0 +1,249 @@
+<?php
+
+namespace LucianoTonet\TelescopeMcp\Mcp\Tools\Traits;
+
+use Carbon\Carbon;
+use Carbon\CarbonInterface;
+use Laravel\Mcp\Request;
+use Laravel\Mcp\Response;
+use Laravel\Telescope\Contracts\EntriesRepository;
+use Laravel\Telescope\Storage\EntryQueryOptions;
+use LucianoTonet\TelescopeMcp\Support\DateFormatter;
+
+/**
+ * Read Telescope entries inside an explicit time window.
+ *
+ * `before` pages backwards through Telescope's own cursor; `since`/`until`
+ * bound the window with dates parsed by Carbon. A bounded search reads several
+ * windows when needed (a filter can leave a page with no matches) and stops
+ * when it runs out of entries, reads a page entirely older than `since`, or
+ * hits the page safety cap.
+ *
+ * Telescope orders entries by sequence, not by recorded time, and buffered
+ * writes from concurrent requests can put an older date before a newer one,
+ * so one out-of-window entry never ends the scan by itself.
+ */
+trait TimeRangeSupport
+{
+    /** Keep a bounded search from walking the whole entries table. */
+    protected const MAX_TIME_RANGE_PAGES = 50;
+
+    /**
+     * Resolve the `since`/`until` parameters of a request.
+     *
+     * @return array{0: Carbon|null, 1: Carbon|null}
+     */
+    protected function timeRange(Request $request): array
+    {
+        $since = $this->parseTimeBoundary($request->get('since'));
+        $until = $this->parseTimeBoundary($request->get('until'));
+
+        if ($since !== null && $until !== null && $since->gt($until)) {
+            throw new \InvalidArgumentException('since must be earlier than or equal to until.');
+        }
+
+        return [$since, $until];
+    }
+
+    /** Whether the request carries a `since`/`until` the caller intends to use. */
+    protected function hasTimeBoundary(Request $request): bool
+    {
+        return in_array($request->get('since'), [null, ''], true) === false
+            || in_array($request->get('until'), [null, ''], true) === false;
+    }
+
+    /**
+     * Accept anything Carbon accepts: ISO-8601, "2026-02-24 15:30:00",
+     * "today", "-24 hours", "now - 1 day" and so on.
+     */
+    protected function parseTimeBoundary(mixed $value): ?Carbon
+    {
+        if ($value === null || $value === '') {
+            return null;
+        }
+
+        if (! is_string($value)) {
+            throw new \InvalidArgumentException('since and until must be date strings.');
+        }
+
+        try {
+            return Carbon::parse($value);
+        } catch (\Throwable $e) {
+            throw new \InvalidArgumentException(
+                "Invalid time value '{$value}'. Use a date Carbon can parse, e.g. '2026-02-24 15:30:00' or '-24 hours'."
+            );
+        }
+    }
+
+    /**
+     * Refuse a time window on a lookup that lists one entry's data, which does
+     * not page through the global entry stream.
+     */
+    protected function refuseTimeRangeWith(Request $request, string $parameter): ?Response
+    {
+        if (! $this->hasTimeBoundary($request)) {
+            return null;
+        }
+
+        return Response::error("Error: since/until can't be combined with {$parameter}.");
+    }
+
+    /**
+     * Read a time window, newest first, keeping entries $filter accepts.
+     *
+     * @param  (callable(object): bool)|null  $filter
+     * @return array{matches: array<int, object>, read: int, pages: int, last: object|null, exhausted: bool, empty: bool}
+     */
+    protected function readEntriesInTimeRange(
+        EntriesRepository $repository,
+        string $type,
+        Request $request,
+        int $limit,
+        ?callable $filter,
+        ?Carbon $since,
+        ?Carbon $until,
+        int $window = 100
+    ): array {
+        $matches = [];
+        $read = 0;
+        $pages = 0;
+        $last = null;
+        $exhausted = false;
+        $before = $request->get('before') !== null ? max(1, $request->integer('before')) : null;
+
+        do {
+            $options = (new EntryQueryOptions())->limit($window);
+            if ($before !== null) {
+                $options->beforeSequence($before);
+            }
+
+            $results = $repository->get($type, $options);
+            $entries = collect($results);
+
+            if ($entries->isEmpty()) {
+                $exhausted = true;
+                break;
+            }
+
+            $pages++;
+            $read += $entries->count();
+            $last = $entries->last();
+            $dated = 0;
+            $older = 0;
+
+            foreach ($entries as $entry) {
+                $at = $this->entryDate($entry);
+
+                // Entries with no recorded time cannot be placed in a window.
+                if ($at === null) {
+                    continue;
+                }
+
+                $dated++;
+
+                if ($until !== null && $at->gt($until)) {
+                    continue;
+                }
+
+                // One entry older than `since` does not end the scan: sequence
+                // order is not strictly chronological, so a later page can
+                // still hold in-window entries.
+                if ($since !== null && $at->lt($since)) {
+                    $older++;
+                    continue;
+                }
+
+                if ($filter !== null && ! $filter($entry)) {
+                    continue;
+                }
+
+                $matches[] = $entry;
+            }
+
+            // A page that is entirely older than `since` says the window is
+            // behind us, and every page after it will be too.
+            if ($since !== null && $dated > 0 && $older === $dated) {
+                $exhausted = true;
+                break;
+            }
+
+            if ($entries->count() < $window) {
+                $exhausted = true;
+                break;
+            }
+
+            if ($pages >= self::MAX_TIME_RANGE_PAGES) {
+                break;
+            }
+
+            $before = $entries->last()->sequence ?? null;
+            if ($before === null) {
+                $exhausted = true;
+            }
+        } while (! $exhausted);
+
+        return [
+            'matches' => $matches,
+            'read' => $read,
+            'pages' => $pages,
+            'last' => $last,
+            'exhausted' => $exhausted,
+            'empty' => $read === 0,
+        ];
+    }
+
+    /** The recorded time of an entry, normalised to Carbon. */
+    protected function entryDate(object $entry): ?Carbon
+    {
+        $createdAt = $entry->createdAt ?? null;
+
+        if ($createdAt instanceof CarbonInterface) {
+            return Carbon::instance($createdAt);
+        }
+
+        if ($createdAt instanceof \DateTimeInterface) {
+            return Carbon::instance($createdAt);
+        }
+
+        if (is_string($createdAt) && trim($createdAt) !== '') {
+            try {
+                return Carbon::parse($createdAt);
+            } catch (\Throwable $e) {
+                return null;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Say how far a bounded search got. When matches were cut by `limit`, the
+     * cursor resumes after the last one shown; otherwise, when the scan did
+     * not reach `since`, it continues from the last entry read.
+     *
+     * @param  array{matches: array<int, object>, read: int, pages: int, last: object|null, exhausted: bool}  $read
+     */
+    protected function timeRangeNote(array $read, int $limit, string $noun): string
+    {
+        if ($read['read'] === 0) {
+            return '';
+        }
+
+        $shown = min($limit, count($read['matches']));
+
+        if ($shown > 0 && count($read['matches']) > $limit) {
+            $from = $read['matches'][$limit - 1];
+            $note = "\nShowing the first {$limit} of " . count($read['matches']) . " matching {$noun}, back to "
+                . DateFormatter::format($from->createdAt ?? null) . '.';
+            $sequence = $from->sequence ?? null;
+        } else {
+            $note = "\nSearched {$read['read']} {$noun} across {$read['pages']} page(s), back to "
+                . DateFormatter::format($read['last']?->createdAt ?? null) . '.';
+            $sequence = $read['exhausted'] ? null : ($read['last']?->sequence ?? null);
+        }
+
+        return $sequence === null
+            ? $note . "\n"
+            : $note . " Pass before: {$sequence} to search further back.\n";
+    }
+}

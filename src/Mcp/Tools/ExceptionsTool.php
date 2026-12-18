@@ -10,6 +10,7 @@ use Laravel\Telescope\Contracts\EntriesRepository;
 use Laravel\Telescope\EntryType;
 use Laravel\Telescope\Storage\EntryQueryOptions;
 use LucianoTonet\TelescopeMcp\Mcp\Tools\Traits\BatchQuerySupport;
+use LucianoTonet\TelescopeMcp\Mcp\Tools\Traits\TimeRangeSupport;
 use LucianoTonet\TelescopeMcp\Support\DateFormatter;
 
 /**
@@ -18,6 +19,7 @@ use LucianoTonet\TelescopeMcp\Support\DateFormatter;
 class ExceptionsTool extends Tool
 {
     use BatchQuerySupport;
+    use TimeRangeSupport;
 
     protected string $name = 'exceptions';
     protected string $title = 'Telescope Exceptions';
@@ -27,11 +29,13 @@ class ExceptionsTool extends Tool
     {
         try {
             if ($id = $request->get('id')) {
-                return $this->getExceptionDetails($id, $repository);
+                return $this->refuseTimeRangeWith($request, 'id')
+                    ?? $this->getExceptionDetails($id, $repository);
             }
 
             if ($requestId = $request->get('request_id')) {
-                return $this->listExceptionsForRequest($requestId, $request, $repository);
+                return $this->refuseTimeRangeWith($request, 'request_id')
+                    ?? $this->listExceptionsForRequest($requestId, $request, $repository);
             }
 
             return $this->listExceptions($request, $repository);
@@ -46,6 +50,9 @@ class ExceptionsTool extends Tool
             'id' => $schema->string()->description('ID of specific exception to view details'),
             'request_id' => $schema->string()->description('Filter exceptions by the request ID they belong to (uses batch_id grouping)'),
             'limit' => $schema->integer()->default(50)->description('Maximum number of exceptions to return'),
+            'before' => $schema->integer()->description('Only exceptions recorded before this sequence number, the continuation cursor a since/until search gives when it stopped early'),
+            'since' => $schema->string()->description('Only exceptions recorded at or after this date (anything Carbon can parse, e.g. "2026-02-24 15:00:00" or "-24 hours"). Can\'t be combined with id or request_id'),
+            'until' => $schema->string()->description('Only exceptions recorded at or before this date. Can\'t be combined with id or request_id'),
         ];
     }
 
@@ -53,12 +60,26 @@ class ExceptionsTool extends Tool
     {
         $limit = min($request->integer('limit', 50), 100);
 
-        $options = new EntryQueryOptions();
-        $options->limit($limit);
+        [$since, $until] = $this->timeRange($request);
+        $bounded = $since !== null || $until !== null || $request->get('before') !== null;
 
-        $entries = $repository->get(EntryType::EXCEPTION, $options);
+        if ($bounded) {
+            $read = $this->readEntriesInTimeRange($repository, EntryType::EXCEPTION, $request, $limit, null, $since, $until);
+            $entries = array_slice($read['matches'], 0, $limit);
+        } else {
+            $read = null;
+            $options = new EntryQueryOptions();
+            $options->limit($limit);
+            $entries = $repository->get(EntryType::EXCEPTION, $options);
+        }
 
         if (empty($entries)) {
+            if ($bounded && $read !== null && $read['read'] > 0) {
+                return Response::text(
+                    "No exceptions found in the requested window.\n" . $this->timeRangeNote($read, $limit, 'exceptions')
+                );
+            }
+
             return Response::text("No exceptions found.");
         }
 
@@ -108,6 +129,10 @@ class ExceptionsTool extends Tool
                 $message,
                 $exception['occurred_at']
             );
+        }
+
+        if ($bounded) {
+            $table .= $this->timeRangeNote($read, $limit, 'exceptions');
         }
 
         $combinedText = $table . "\n\n--- JSON Data ---\n" . json_encode([

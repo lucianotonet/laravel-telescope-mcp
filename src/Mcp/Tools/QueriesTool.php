@@ -10,6 +10,7 @@ use Laravel\Telescope\Contracts\EntriesRepository;
 use Laravel\Telescope\EntryType;
 use LucianoTonet\TelescopeMcp\Mcp\Tools\Traits\BatchQuerySupport;
 use LucianoTonet\TelescopeMcp\Mcp\Tools\Traits\PagingSupport;
+use LucianoTonet\TelescopeMcp\Mcp\Tools\Traits\TimeRangeSupport;
 use LucianoTonet\TelescopeMcp\Support\DateFormatter;
 
 /**
@@ -19,6 +20,7 @@ class QueriesTool extends Tool
 {
     use BatchQuerySupport;
     use PagingSupport;
+    use TimeRangeSupport;
 
     protected string $name = 'queries';
     protected string $title = 'Telescope Database Queries';
@@ -29,18 +31,21 @@ class QueriesTool extends Tool
         try {
             // Check for specific query details
             if ($id = $request->get('id')) {
-                return $this->getQueryDetails($id, $repository);
+                return $this->refuseTimeRangeWith($request, 'id')
+                    ?? $this->getQueryDetails($id, $repository);
             }
 
             // Check if filtering by path (most specific/direct UX)
             if ($path = $request->get('path')) {
                 return $this->refuseBeforeWith($request, 'path')
+                    ?? $this->refuseTimeRangeWith($request, 'path')
                     ?? $this->listQueriesForPath($path, $request, $repository);
             }
 
             // Check if filtering by request_id
             if ($requestId = $request->get('request_id')) {
                 return $this->refuseBeforeWith($request, 'request_id')
+                    ?? $this->refuseTimeRangeWith($request, 'request_id')
                     ?? $this->listQueriesForRequest($requestId, $request, $repository);
             }
 
@@ -59,6 +64,8 @@ class QueriesTool extends Tool
             'limit' => $schema->integer()->default(50)->description('Maximum number of queries to return'),
             'slow' => $schema->boolean()->default(false)->description('Filter only slow queries (>100ms), within up to 1,000 queries at a time (see before)'),
             'before' => $schema->integer()->description('Only queries recorded before this sequence number, the cursor Telescope\'s dashboard uses to load older entries. A slow search that may have more gives the number to pass here to keep searching. Can\'t be combined with path or request_id'),
+            'since' => $schema->string()->description('Only queries recorded at or after this date (anything Carbon can parse, e.g. "2026-02-24 15:00:00" or "-24 hours"). Can\'t be combined with id, path or request_id'),
+            'until' => $schema->string()->description('Only queries recorded at or before this date. Can\'t be combined with id, path or request_id'),
         ];
     }
 
@@ -84,7 +91,14 @@ class QueriesTool extends Tool
         // When looking for slow queries, widen the fetch window. Slow queries are
         // easily buried under many faster, more recent entries, so scanning only
         // the default (recent) page can miss them entirely.
-        $read = $this->readEntries($repository, EntryType::QUERY, $request, $limit, $filter, min(1000, max($limit * 20, 500)));
+        $window = min(1000, max($limit * 20, 500));
+
+        [$since, $until] = $this->timeRange($request);
+        $bounded = $since !== null || $until !== null;
+
+        $read = $bounded
+            ? $this->readEntriesInTimeRange($repository, EntryType::QUERY, $request, $limit, $filter, $since, $until, $window)
+            : $this->readEntries($repository, EntryType::QUERY, $request, $limit, $filter, $window);
         if ($read['empty']) {
             return Response::text("No queries found.");
         }
@@ -128,7 +142,9 @@ class QueriesTool extends Tool
             );
         }
 
-        $table .= $this->carryOnNote($read, $limit, 'queries');
+        $table .= $bounded
+            ? $this->timeRangeNote($read, $limit, 'queries')
+            : $this->carryOnNote($read, $limit, 'queries');
 
         $combinedText = $table . "\n\n--- JSON Data ---\n" . json_encode([
             'total' => count($queries),

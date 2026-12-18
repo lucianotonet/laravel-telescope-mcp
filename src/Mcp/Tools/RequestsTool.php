@@ -10,6 +10,7 @@ use Laravel\Telescope\Contracts\EntriesRepository;
 use Laravel\Telescope\EntryType;
 use LucianoTonet\TelescopeMcp\Mcp\Tools\Traits\BatchQuerySupport;
 use LucianoTonet\TelescopeMcp\Mcp\Tools\Traits\PagingSupport;
+use LucianoTonet\TelescopeMcp\Mcp\Tools\Traits\TimeRangeSupport;
 use LucianoTonet\TelescopeMcp\Support\DateFormatter;
 
 /**
@@ -19,6 +20,7 @@ class RequestsTool extends Tool
 {
     use BatchQuerySupport;
     use PagingSupport;
+    use TimeRangeSupport;
 
     protected string $name = 'requests';
     protected string $title = 'Telescope Requests';
@@ -28,6 +30,10 @@ class RequestsTool extends Tool
     {
         try {
             if ($id = $request->get('id')) {
+                if ($refused = $this->refuseTimeRangeWith($request, 'id')) {
+                    return $refused;
+                }
+
                 $includeRelated = $request->boolean('include_related', true);
                 $includeQueries = $request->boolean('include_queries', false);
                 return $this->getRequestDetails($id, $includeRelated, $includeQueries, $repository);
@@ -47,6 +53,8 @@ class RequestsTool extends Tool
             'status' => $schema->integer()->description('Filter by status code, within 100 requests at a time (see before)'),
             'path' => $schema->string()->description('Filter by path, within 100 requests at a time (see before)'),
             'before' => $schema->integer()->description('Only requests recorded before this sequence number, the cursor Telescope\'s dashboard uses to load older entries. A filtered search that reads 100 requests gives the number to pass here to keep searching'),
+            'since' => $schema->string()->description('Only requests recorded at or after this date (anything Carbon can parse, e.g. "2026-02-24 15:00:00" or "-24 hours"). Can\'t be combined with id'),
+            'until' => $schema->string()->description('Only requests recorded at or before this date. Can\'t be combined with id'),
             'include_related' => $schema->boolean()->default(true)->description('Include summary of related entries'),
             'include_queries' => $schema->boolean()->default(false)->description('Include detailed queries associated with this request'),
         ];
@@ -83,7 +91,12 @@ class RequestsTool extends Tool
             };
         }
 
-        $read = $this->readEntries($repository, EntryType::REQUEST, $request, $limit, $filter);
+        [$since, $until] = $this->timeRange($request);
+        $bounded = $since !== null || $until !== null;
+
+        $read = $bounded
+            ? $this->readEntriesInTimeRange($repository, EntryType::REQUEST, $request, $limit, $filter, $since, $until)
+            : $this->readEntries($repository, EntryType::REQUEST, $request, $limit, $filter);
         if ($read['empty']) {
             return Response::text("No requests found.");
         }
@@ -126,7 +139,9 @@ class RequestsTool extends Tool
             );
         }
 
-        $table .= $this->carryOnNote($read, $limit, 'requests');
+        $table .= $bounded
+            ? $this->timeRangeNote($read, $limit, 'requests')
+            : $this->carryOnNote($read, $limit, 'requests');
         $table .= "\n\n--- JSON Data ---\n" . json_encode(['total' => count($requests), 'requests' => $requests], JSON_PRETTY_PRINT);
         return Response::text($table);
     }

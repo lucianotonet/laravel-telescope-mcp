@@ -10,6 +10,7 @@ use Laravel\Telescope\Contracts\EntriesRepository;
 use Laravel\Telescope\EntryType;
 use LucianoTonet\TelescopeMcp\Mcp\Tools\Traits\BatchQuerySupport;
 use LucianoTonet\TelescopeMcp\Mcp\Tools\Traits\PagingSupport;
+use LucianoTonet\TelescopeMcp\Mcp\Tools\Traits\TimeRangeSupport;
 use LucianoTonet\TelescopeMcp\Support\DateFormatter;
 
 /**
@@ -19,6 +20,7 @@ class LogsTool extends Tool
 {
     use BatchQuerySupport;
     use PagingSupport;
+    use TimeRangeSupport;
 
     protected string $name = 'logs';
     protected string $title = 'Telescope Logs';
@@ -28,11 +30,13 @@ class LogsTool extends Tool
     {
         try {
             if ($id = $request->get('id')) {
-                return $this->getLogDetails($id, $repository);
+                return $this->refuseTimeRangeWith($request, 'id')
+                    ?? $this->getLogDetails($id, $repository);
             }
 
             if ($requestId = $request->get('request_id')) {
                 return $this->refuseBeforeWith($request, 'request_id')
+                    ?? $this->refuseTimeRangeWith($request, 'request_id')
                     ?? $this->listLogsForRequest($requestId, $request, $repository);
             }
 
@@ -52,6 +56,8 @@ class LogsTool extends Tool
                 ->description('Filter by log level, within 100 log entries at a time (see before)'),
             'message' => $schema->string()->description('Filter by log message content, within 100 log entries at a time (see before)'),
             'before' => $schema->integer()->description('Only log entries recorded before this sequence number, the cursor Telescope\'s dashboard uses to load older entries. A filtered search that reads 100 log entries gives the number to pass here to keep searching. Can\'t be combined with request_id'),
+            'since' => $schema->string()->description('Only logs recorded at or after this date (anything Carbon can parse, e.g. "2026-02-24 15:00:00" or "-24 hours"). Can\'t be combined with id or request_id'),
+            'until' => $schema->string()->description('Only logs recorded at or before this date. Can\'t be combined with id or request_id'),
         ];
     }
 
@@ -81,7 +87,12 @@ class LogsTool extends Tool
             };
         }
 
-        $read = $this->readEntries($repository, EntryType::LOG, $request, $limit, $filter);
+        [$since, $until] = $this->timeRange($request);
+        $bounded = $since !== null || $until !== null;
+
+        $read = $bounded
+            ? $this->readEntriesInTimeRange($repository, EntryType::LOG, $request, $limit, $filter, $since, $until)
+            : $this->readEntries($repository, EntryType::LOG, $request, $limit, $filter);
         if ($read['empty']) {
             return Response::text("No log entries found.");
         }
@@ -121,7 +132,9 @@ class LogsTool extends Tool
             );
         }
 
-        $table .= $this->carryOnNote($read, $limit, 'log entries');
+        $table .= $bounded
+            ? $this->timeRangeNote($read, $limit, 'log entries')
+            : $this->carryOnNote($read, $limit, 'log entries');
         $table .= "\n\n--- JSON Data ---\n" . json_encode([
             'total' => count($logs),
             'logs' => $logs,

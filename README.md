@@ -314,7 +314,27 @@ Once connected, you can use the MCP tools directly in your AI assistant:
 
 # Keep searching older client requests (filters read 100 at a time; the result gives the next before)
 @laravel-telescope-mcp http-client --url api.example.com --before 15846737
+
+# Exceptions from a specific incident window
+@laravel-telescope-mcp exceptions --since "2026-02-24 15:00:00" --until "2026-02-24 16:00:00"
+
+# Error logs from the last 24 hours (relative dates are parsed by Carbon)
+@laravel-telescope-mcp logs --level error --since "-24 hours"
 ```
+
+### Time windows (`since` / `until`)
+
+`exceptions`, `logs`, `queries`, `requests` and `http-client` accept `since` and
+`until` on list calls. Any date Carbon can parse works: ISO-8601,
+`2026-02-24 15:30:00`, `today`, `-24 hours`, `now - 1 day`. Both bounds are
+inclusive and use the entry's own recorded time. A window walks Telescope's
+entry pages until it passes `since` (up to 50 pages), so a narrow window is not
+limited to the most recent 100 entries. Filters such as `level`, `slow` and
+`status` still apply inside the window. The result says how far back the search
+got and, when it did not reach `since`, which `before` cursor to pass to keep
+going. `since`/`until` can't be combined with `id` or `request_id` lookups, nor
+with the `path` lookup of `queries` (`requests` treats `path` as a filter and
+accepts it); `groupBy` aggregation is not part of this feature.
 
 ### Natural Language Queries
 
@@ -331,11 +351,11 @@ All 19 MCP tools are fully operational and provide structured responses with bot
 
 | Tool | Status | Description | Key Parameters |
 | ---- | ------ | ----------- | -------------- |
-| **Requests** | ✅ | Records incoming HTTP requests | `id`, `limit`, `method`, `status`, `path`, `before` |
-| **Exceptions** | ✅ | Tracks application errors with stack traces | `id`, `limit` |
-| **Queries** | ✅ | Monitors database queries with performance metrics | `id`, `limit`, `slow` (boolean), `before` |
-| **Logs** | ✅ | Records application logs with filtering | `id`, `limit`, `level`, `message`, `before` |
-| **HTTP Client** | ✅ | Monitors outgoing HTTP requests | `id`, `limit`, `method`, `status`, `url`, `before` |
+| **Requests** | ✅ | Records incoming HTTP requests | `id`, `limit`, `method`, `status`, `path`, `before`, `since`, `until` |
+| **Exceptions** | ✅ | Tracks application errors with stack traces | `id`, `request_id`, `limit`, `since`, `until` |
+| **Queries** | ✅ | Monitors database queries with performance metrics | `id`, `limit`, `slow` (boolean), `before`, `since`, `until` |
+| **Logs** | ✅ | Records application logs with filtering | `id`, `limit`, `level`, `message`, `before`, `since`, `until` |
+| **HTTP Client** | ✅ | Monitors outgoing HTTP requests | `id`, `limit`, `method`, `status`, `url`, `before`, `since`, `until` |
 | **Mail** | ✅ | Monitors email operations | `id`, `limit`, `to`, `subject`, `before` |
 | **Notifications** | ✅ | Records notification dispatches | `id`, `limit`, `channel`, `status`, `before` |
 | **Jobs** | ✅ | Tracks queued job executions | `id`, `limit`, `status`, `queue`, `before` |

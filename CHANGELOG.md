@@ -2,6 +2,11 @@
 
 All notable changes to `laravel-telescope-mcp` will be documented in this file.
 
+## [Unreleased]
+
+### Added
+- `since` and `until` on the `requests`, `exceptions`, `queries`, `logs` and `http-client` list calls, for incident windows such as `since: '2026-02-24 15:00:00'` or `since: '-24 hours'`. A bounded search reads Telescope's entry pages until it passes `since` (up to 50 pages), applies the tool's own filters inside the window and reports how far back it got and which `before` cursor continues the search. Both bounds are inclusive and use the entry's recorded time. Rejected on `id`, `request_id` and `path` lookups, which do not page the global entry stream. (#9)
+
 ## [1.4.2] - 2026-12-17
 
 ### Fixed
