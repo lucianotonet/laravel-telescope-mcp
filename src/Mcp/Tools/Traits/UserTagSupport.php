@@ -74,6 +74,16 @@ trait UserTagSupport
     {
         return "No {$noun} found for user " . substr($userTag, strlen('Auth:')) . " (tag {$userTag}). "
             . "Telescope only records the {$userTag} tag on entries made while the default guard had a user — "
-            . 'jobs, commands and requests on other guards are left out.';
+            . 'background work or other guards may be left out.';
+    }
+
+    /**
+     * A one-line reminder of the active filter, shown on every result of a
+     * user-narrowed listing (matched, summary or zero-match alike), plus the
+     * cross-tool hint the issue asks for.
+     */
+    protected function userFilterNote(string $userTag): string
+    {
+        return "\nFiltered by user " . substr($userTag, strlen('Auth:')) . " (tag {$userTag}) — the same user filter works on requests, exceptions, queries, logs and http-client.\n";
     }
 }

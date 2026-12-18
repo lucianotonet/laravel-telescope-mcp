@@ -112,18 +112,20 @@ class HttpClientTool extends Tool
             ];
         }
 
+        $userNote = $userTag !== null ? $this->userFilterNote($userTag) : '';
+
         if ($this->summaryRequested($request)) {
             return $this->summaryResponse(
                 'HTTP Client Requests',
                 $requests,
                 'status',
                 'url',
-                [],
+                $userTag !== null ? ['user_tag' => $userTag] : [],
                 null,
                 'created_at',
-                $bounded
+                ($bounded
                     ? $this->timeRangeNote($read, $limit, 'requests')
-                    : $this->carryOnNote($read, $limit, 'requests')
+                    : $this->carryOnNote($read, $limit, 'requests')) . $userNote
             );
         }
 
@@ -147,8 +149,13 @@ class HttpClientTool extends Tool
         $table .= $bounded
             ? $this->timeRangeNote($read, $limit, 'requests')
             : $this->carryOnNote($read, $limit, 'requests');
+        $table .= $userNote;
 
-        $table .= "\n\n--- JSON Data ---\n" . json_encode(['total' => count($requests), 'requests' => $requests], JSON_PRETTY_PRINT);
+        $table .= "\n\n--- JSON Data ---\n" . json_encode(array_filter([
+            'total' => count($requests),
+            'requests' => $requests,
+            'user_tag' => $userTag,
+        ], fn($value) => $value !== null), JSON_PRETTY_PRINT);
         return Response::text($table);
     }
 

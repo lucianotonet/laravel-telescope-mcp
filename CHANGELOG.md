@@ -5,7 +5,7 @@ All notable changes to `laravel-telescope-mcp` will be documented in this file.
 ## [Unreleased]
 
 ### Added
-- `user` filter on the `requests`, `exceptions`, `queries`, `logs` and `http-client` list calls: narrows the read through Telescope's own `Auth:{id}` tag (recorded automatically on every entry made while the default guard had a user, indexed on `telescope_entries_tags`), e.g. `requests --user 7 --since '-1 hour'`. The value is whatever the app's `getAuthIdentifier()` returns — number, UUID or ULID. Entries without the tag (jobs, commands, API requests on other guards) are simply excluded, and an empty result names the tag it searched. Rejected on `id`, `request_id` and `path` lookups, which do not page the global entry stream. (#43)
+- `user` filter on the `requests`, `exceptions`, `queries`, `logs` and `http-client` list calls: narrows the read through Telescope's own `Auth:{id}` tag (recorded automatically on every entry made while the default guard had a user, indexed on `telescope_entries_tags`), e.g. `requests --user 7 --since '-1 hour'`. The value is whatever the app's `getAuthIdentifier()` returns — number, UUID or ULID (numeric ids normalise leading zeros; other formats such as an email identifier are refused). Entries without the tag (background work, other-guard requests) may be left out, narrowed results name the tag they used, and an empty result names it too. Rejected on `id`, `request_id` and `path` lookups, which do not page the global entry stream. (#43)
 
 ## [1.5.0] - 2026-12-18
 

@@ -82,17 +82,21 @@ class ExceptionsTool extends Tool
             if ($userTag !== null) {
                 $options->tag($userTag);
             }
-            $entries = $repository->get(EntryType::EXCEPTION, $options);
+            // The repository returns a Collection, which empty() never treats
+            // as empty — count it for the tagged empty message.
+            $entries = $repository->get(EntryType::EXCEPTION, $options)->all();
         }
 
         if (empty($entries)) {
+            if ($userTag !== null) {
+                return Response::text($this->emptyForUserMessage('exceptions', $userTag));
+            }
+
             if ($bounded && $read !== null && $read['read'] > 0) {
                 return Response::text(
                     "No exceptions found in the requested window.\n" . $this->timeRangeNote($read, $limit, 'exceptions')
                 );
             }
-
-            return Response::text($userTag === null ? 'No exceptions found.' : $this->emptyForUserMessage('exceptions', $userTag));
         }
         $exceptions = [];
 
@@ -116,16 +120,18 @@ class ExceptionsTool extends Tool
             ];
         }
 
+        $userNote = $userTag !== null ? $this->userFilterNote($userTag) : '';
+
         if ($this->summaryRequested($request)) {
             return $this->summaryResponse(
                 'Application Exceptions',
                 $exceptions,
                 'class',
                 'message',
-                [],
+                $userTag !== null ? ['user_tag' => $userTag] : [],
                 null,
                 'occurred_at',
-                $bounded ? $this->timeRangeNote($read, $limit, 'exceptions') : ''
+                ($bounded ? $this->timeRangeNote($read, $limit, 'exceptions') : '') . $userNote
             );
         }
 
@@ -158,11 +164,13 @@ class ExceptionsTool extends Tool
         if ($bounded) {
             $table .= $this->timeRangeNote($read, $limit, 'exceptions');
         }
+        $table .= $userNote;
 
-        $combinedText = $table . "\n\n--- JSON Data ---\n" . json_encode([
+        $combinedText = $table . "\n\n--- JSON Data ---\n" . json_encode(array_filter([
             'total' => count($exceptions),
             'exceptions' => $exceptions,
-        ], JSON_PRETTY_PRINT);
+            'user_tag' => $userTag,
+        ], fn($value) => $value !== null), JSON_PRETTY_PRINT);
 
         return Response::text($combinedText);
     }

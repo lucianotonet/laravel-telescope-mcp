@@ -206,6 +206,38 @@ test('numeric user ids with leading zeros normalise to the canonical tag', funct
     expect($text)->toContain('/james-bond');
 });
 
+test('a result narrowed by user names the tag and suggests the cross-tool filter', function () {
+    $entries = collect([
+        userTagEntry('req-1', 1, 'request', ['method' => 'GET', 'uri' => '/mine', 'response_status' => 200]),
+    ]);
+
+    $repository = Mockery::mock(EntriesRepository::class);
+    $repository->shouldReceive('get')->andReturn($entries);
+
+    $response = (new RequestsTool())->handle(new Request(['user' => 7]), $repository);
+    $text = $response->content()->toArray()['text'] ?? '';
+
+    expect($text)->toContain('Filtered by user 7 (tag Auth:7) — the same user filter works on requests, exceptions, queries, logs and http-client.')
+        ->toContain('"user_tag": "Auth:7"');
+});
+
+test('exceptions tool unbounded listing handles an empty Collection with a user filter', function () {
+    // The repository returns a Collection, which empty() never treats as
+    // empty — the tagged empty message must still come through.
+    $repository = Mockery::mock(EntriesRepository::class);
+    $repository->shouldReceive('get')
+        ->with(EntryType::EXCEPTION, Mockery::on(function (EntryQueryOptions $options) {
+            return $options->tag === 'Auth:7';
+        }))
+        ->once()
+        ->andReturn(collect([]));
+
+    $response = (new ExceptionsTool())->handle(new Request(['user' => 7]), $repository);
+
+    expect($response->isError())->toBeFalse();
+    expect($response->content()->toArray()['text'] ?? '')->toContain('No exceptions found for user 7 (tag Auth:7).');
+});
+
 test('an empty result with a user filter explains which tag was searched', function () {
     $repository = Mockery::mock(EntriesRepository::class);
     $repository->shouldReceive('get')->andReturn(collect([]));

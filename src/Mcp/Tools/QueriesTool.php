@@ -131,18 +131,20 @@ class QueriesTool extends Tool
         }
 
 
+        $userNote = $userTag !== null ? $this->userFilterNote($userTag) : '';
+
         if ($this->summaryRequested($request)) {
             return $this->summaryResponse(
                 'Database Queries',
                 $queries,
                 'sql',
                 'duration',
-                [],
+                $userTag !== null ? ['user_tag' => $userTag] : [],
                 [ResultSummarizer::class, 'shape'],
                 'created_at',
-                $bounded
+                ($bounded
                     ? $this->timeRangeNote($read, $limit, 'queries')
-                    : $this->carryOnNote($read, $limit, 'queries')
+                    : $this->carryOnNote($read, $limit, 'queries')) . $userNote
             );
         }
 
@@ -171,11 +173,13 @@ class QueriesTool extends Tool
         $table .= $bounded
             ? $this->timeRangeNote($read, $limit, 'queries')
             : $this->carryOnNote($read, $limit, 'queries');
+        $table .= $userNote;
 
-        $combinedText = $table . "\n\n--- JSON Data ---\n" . json_encode([
+        $combinedText = $table . "\n\n--- JSON Data ---\n" . json_encode(array_filter([
             'total' => count($queries),
             'queries' => $queries,
-        ], JSON_PRETTY_PRINT);
+            'user_tag' => $userTag,
+        ], fn($value) => $value !== null), JSON_PRETTY_PRINT);
 
         return Response::text($combinedText);
     }

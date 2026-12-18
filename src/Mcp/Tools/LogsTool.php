@@ -122,18 +122,20 @@ class LogsTool extends Tool
             ];
         }
 
+        $userNote = $userTag !== null ? $this->userFilterNote($userTag) : '';
+
         if ($this->summaryRequested($request)) {
             return $this->summaryResponse(
                 'Log Entries',
                 $logs,
                 'level',
                 'message',
-                [],
+                $userTag !== null ? ['user_tag' => $userTag] : [],
                 null,
                 'created_at',
-                $bounded
+                ($bounded
                     ? $this->timeRangeNote($read, $limit, 'log entries')
-                    : $this->carryOnNote($read, $limit, 'log entries')
+                    : $this->carryOnNote($read, $limit, 'log entries')) . $userNote
             );
         }
 
@@ -159,10 +161,12 @@ class LogsTool extends Tool
         $table .= $bounded
             ? $this->timeRangeNote($read, $limit, 'log entries')
             : $this->carryOnNote($read, $limit, 'log entries');
-        $table .= "\n\n--- JSON Data ---\n" . json_encode([
+        $table .= $userNote;
+        $table .= "\n\n--- JSON Data ---\n" . json_encode(array_filter([
             'total' => count($logs),
             'logs' => $logs,
-        ], JSON_PRETTY_PRINT);
+            'user_tag' => $userTag,
+        ], fn($value) => $value !== null), JSON_PRETTY_PRINT);
 
         return Response::text($table);
     }
