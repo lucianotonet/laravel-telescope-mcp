@@ -2,11 +2,11 @@
 
 All notable changes to `laravel-telescope-mcp` will be documented in this file.
 
-## [Unreleased]
+## [1.5.0] - 2026-12-18
 
 ### Added
-- `since` and `until` on the `requests`, `exceptions`, `queries`, `logs` and `http-client` list calls, for incident windows such as `since: '2026-02-24 15:00:00'` or `since: '-24 hours'`. A bounded search reads Telescope's entry pages until it passes `since` (up to 50 pages), applies the tool's own filters inside the window and reports how far back it got and which `before` cursor continues the search. Both bounds are inclusive and use the entry's recorded time. Rejected on `id`, `request_id` and `path` lookups, which do not page the global entry stream. (#9)
-- Optional `mode: summary` on `requests`, `exceptions`, `queries`, `logs` and `http-client` list calls: counts grouped by exception class, log level, status code or SQL shape (with percentages) plus the three most recent examples, and a compact JSON payload instead of every row. `mode: full` remains the default, so existing clients are unaffected. Works with the tools' filters and `request_id` lookups. (#8)
+- `since` and `until` on the `requests`, `exceptions`, `queries`, `logs` and `http-client` list calls, for incident windows such as `since: '2026-02-24 15:00:00'` or `since: '-24 hours'`. A bounded search reads Telescope's entry pages until it passes `since` (up to 50 pages), applies the tool's own filters inside the window and reports how far back it got and which `before` cursor continues the search. Both bounds are inclusive and use the entry's recorded time; one entry older than `since` does not end the scan, because sequence order is not strictly chronological. Rejected on `id` and `request_id` lookups, and on the `path` lookup of `queries` (`requests` treats `path` as a filter and accepts it); `exceptions` also declares `before` for continuing a bounded search. (#9)
+- Optional `mode: summary` on `requests`, `exceptions`, `queries`, `logs` and `http-client` list calls: counts grouped by exception class, log level, status code or SQL shape (with percentages) plus the three most recent examples, and a compact JSON payload instead of every row. `mode: full` remains the default, so existing clients are unaffected. Works with the tools' filters and `request_id` lookups, keeps the scan note and continuation cursor of the full mode, and groups by the complete normalised value so distinct statements never share a bucket. (#8)
 
 ## [1.4.2] - 2026-12-17
 
