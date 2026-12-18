@@ -378,11 +378,11 @@ All 19 MCP tools are fully operational and provide structured responses with bot
 | **Queries** | ✅ | Monitors database queries with performance metrics | `id`, `limit`, `slow` (boolean), `before`, `since`, `until` |
 | **Logs** | ✅ | Records application logs with filtering | `id`, `limit`, `level`, `message`, `before`, `since`, `until` |
 | **HTTP Client** | ✅ | Monitors outgoing HTTP requests | `id`, `limit`, `method`, `status`, `url`, `before`, `since`, `until` |
-| **Requests** | ✅ | Records incoming HTTP requests | `id`, `limit`, `method`, `status`, `path`, `before`, `mode` |
-| **Exceptions** | ✅ | Tracks application errors with stack traces | `id`, `request_id`, `limit`, `mode` |
-| **Queries** | ✅ | Monitors database queries with performance metrics | `id`, `limit`, `slow` (boolean), `before`, `mode` |
-| **Logs** | ✅ | Records application logs with filtering | `id`, `limit`, `level`, `message`, `before`, `mode` |
-| **HTTP Client** | ✅ | Monitors outgoing HTTP requests | `id`, `limit`, `method`, `status`, `url`, `before`, `mode` |
+| **Requests** | ✅ | Records incoming HTTP requests | `id`, `limit`, `method`, `status`, `path`, `before`, `since`, `until`, `mode`, `user` |
+| **Exceptions** | ✅ | Tracks application errors with stack traces | `id`, `request_id`, `limit`, `mode`, `user` |
+| **Queries** | ✅ | Monitors database queries with performance metrics | `id`, `limit`, `slow` (boolean), `before`, `since`, `until`, `mode`, `user` |
+| **Logs** | ✅ | Records application logs with filtering | `id`, `limit`, `level`, `message`, `before`, `since`, `until`, `mode`, `user` |
+| **HTTP Client** | ✅ | Monitors outgoing HTTP requests | `id`, `limit`, `method`, `status`, `url`, `before`, `since`, `until`, `mode`, `user` |
 | **Mail** | ✅ | Monitors email operations | `id`, `limit`, `to`, `subject`, `before` |
 | **Notifications** | ✅ | Records notification dispatches | `id`, `limit`, `channel`, `status`, `before` |
 | **Jobs** | ✅ | Tracks queued job executions | `id`, `limit`, `status`, `queue`, `before` |

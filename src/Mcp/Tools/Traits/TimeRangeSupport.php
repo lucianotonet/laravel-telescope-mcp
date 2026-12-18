@@ -102,7 +102,8 @@ trait TimeRangeSupport
         ?callable $filter,
         ?Carbon $since,
         ?Carbon $until,
-        int $window = 100
+        int $window = 100,
+        ?string $tag = null
     ): array {
         $matches = [];
         $read = 0;
@@ -115,6 +116,9 @@ trait TimeRangeSupport
             $options = (new EntryQueryOptions())->limit($window);
             if ($before !== null) {
                 $options->beforeSequence($before);
+            }
+            if ($tag !== null) {
+                $options->tag($tag);
             }
 
             $results = $repository->get($type, $options);
@@ -161,8 +165,12 @@ trait TimeRangeSupport
             }
 
             // A page that is entirely older than `since` says the window is
-            // behind us, and every page after it will be too.
-            if ($since !== null && $dated > 0 && $older === $dated) {
+            // behind us — but only without a tag filter. The tag filter runs
+            // in SQL and removes untagged entries from the page, which breaks
+            // the sequence≈chronology assumption (an interloping untagged
+            // entry can hide a tagged one on a later page), so a tagged scan
+            // walks until the entries run out or the cap stops it.
+            if ($tag === null && $since !== null && $dated > 0 && $older === $dated) {
                 $exhausted = true;
                 break;
             }

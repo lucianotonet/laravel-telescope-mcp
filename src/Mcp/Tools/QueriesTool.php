@@ -12,6 +12,7 @@ use LucianoTonet\TelescopeMcp\Mcp\Tools\Traits\BatchQuerySupport;
 use LucianoTonet\TelescopeMcp\Mcp\Tools\Traits\PagingSupport;
 use LucianoTonet\TelescopeMcp\Mcp\Tools\Traits\TimeRangeSupport;
 use LucianoTonet\TelescopeMcp\Mcp\Tools\Traits\SummarySupport;
+use LucianoTonet\TelescopeMcp\Mcp\Tools\Traits\UserTagSupport;
 use LucianoTonet\TelescopeMcp\Support\DateFormatter;
 use LucianoTonet\TelescopeMcp\Support\ResultSummarizer;
 
@@ -24,6 +25,7 @@ class QueriesTool extends Tool
     use PagingSupport;
     use TimeRangeSupport;
     use SummarySupport;
+    use UserTagSupport;
 
     protected string $name = 'queries';
     protected string $title = 'Telescope Database Queries';
@@ -35,6 +37,7 @@ class QueriesTool extends Tool
             // Check for specific query details
             if ($id = $request->get('id')) {
                 return $this->refuseTimeRangeWith($request, 'id')
+                    ?? $this->refuseUserTagWith($request, 'id')
                     ?? $this->getQueryDetails($id, $repository);
             }
 
@@ -42,6 +45,7 @@ class QueriesTool extends Tool
             if ($path = $request->get('path')) {
                 return $this->refuseBeforeWith($request, 'path')
                     ?? $this->refuseTimeRangeWith($request, 'path')
+                    ?? $this->refuseUserTagWith($request, 'path')
                     ?? $this->listQueriesForPath($path, $request, $repository);
             }
 
@@ -49,6 +53,7 @@ class QueriesTool extends Tool
             if ($requestId = $request->get('request_id')) {
                 return $this->refuseBeforeWith($request, 'request_id')
                     ?? $this->refuseTimeRangeWith($request, 'request_id')
+                    ?? $this->refuseUserTagWith($request, 'request_id')
                     ?? $this->listQueriesForRequest($requestId, $request, $repository);
             }
 
@@ -70,6 +75,7 @@ class QueriesTool extends Tool
             'before' => $schema->integer()->description('Only queries recorded before this sequence number, the cursor Telescope\'s dashboard uses to load older entries. A slow search that may have more gives the number to pass here to keep searching. Can\'t be combined with path or request_id'),
             'since' => $schema->string()->description('Only queries recorded at or after this date (anything Carbon can parse, e.g. "2026-02-24 15:00:00" or "-24 hours"). Can\'t be combined with id, path or request_id'),
             'until' => $schema->string()->description('Only queries recorded at or before this date. Can\'t be combined with id, path or request_id'),
+            'user' => $schema->string()->description('Only queries recorded under this authenticated user ID (a number, UUID or ULID; Telescope records an Auth:{id} tag on entries made while the default guard had a user). Can\'t be combined with id, path or request_id'),
         ];
     }
 
@@ -99,12 +105,13 @@ class QueriesTool extends Tool
 
         [$since, $until] = $this->timeRange($request);
         $bounded = $since !== null || $until !== null;
+        $userTag = $this->userTag($request);
 
         $read = $bounded
-            ? $this->readEntriesInTimeRange($repository, EntryType::QUERY, $request, $limit, $filter, $since, $until, $window)
-            : $this->readEntries($repository, EntryType::QUERY, $request, $limit, $filter, $window);
-        if ($read['empty']) {
-            return Response::text("No queries found.");
+            ? $this->readEntriesInTimeRange($repository, EntryType::QUERY, $request, $limit, $filter, $since, $until, window: $window, tag: $userTag)
+            : $this->readEntries($repository, EntryType::QUERY, $request, $limit, $filter, window: $window, tag: $userTag);
+        if ($read['empty'] || ($userTag !== null && $read['read'] === 0)) {
+            return Response::text($userTag === null ? 'No queries found.' : $this->emptyForUserMessage('queries', $userTag));
         }
 
         $queries = [];
@@ -124,18 +131,20 @@ class QueriesTool extends Tool
         }
 
 
+        $userNote = $userTag !== null ? $this->userFilterNote($userTag) : '';
+
         if ($this->summaryRequested($request)) {
             return $this->summaryResponse(
                 'Database Queries',
                 $queries,
                 'sql',
                 'duration',
-                [],
+                $userTag !== null ? ['user_tag' => $userTag] : [],
                 [ResultSummarizer::class, 'shape'],
                 'created_at',
-                $bounded
+                ($bounded
                     ? $this->timeRangeNote($read, $limit, 'queries')
-                    : $this->carryOnNote($read, $limit, 'queries')
+                    : $this->carryOnNote($read, $limit, 'queries')) . $userNote
             );
         }
 
@@ -164,11 +173,13 @@ class QueriesTool extends Tool
         $table .= $bounded
             ? $this->timeRangeNote($read, $limit, 'queries')
             : $this->carryOnNote($read, $limit, 'queries');
+        $table .= $userNote;
 
-        $combinedText = $table . "\n\n--- JSON Data ---\n" . json_encode([
+        $combinedText = $table . "\n\n--- JSON Data ---\n" . json_encode(array_filter([
             'total' => count($queries),
             'queries' => $queries,
-        ], JSON_PRETTY_PRINT);
+            'user_tag' => $userTag,
+        ], fn($value) => $value !== null), JSON_PRETTY_PRINT);
 
         return Response::text($combinedText);
     }

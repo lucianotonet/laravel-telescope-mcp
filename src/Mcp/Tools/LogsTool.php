@@ -12,6 +12,7 @@ use LucianoTonet\TelescopeMcp\Mcp\Tools\Traits\BatchQuerySupport;
 use LucianoTonet\TelescopeMcp\Mcp\Tools\Traits\PagingSupport;
 use LucianoTonet\TelescopeMcp\Mcp\Tools\Traits\TimeRangeSupport;
 use LucianoTonet\TelescopeMcp\Mcp\Tools\Traits\SummarySupport;
+use LucianoTonet\TelescopeMcp\Mcp\Tools\Traits\UserTagSupport;
 use LucianoTonet\TelescopeMcp\Support\DateFormatter;
 
 /**
@@ -23,6 +24,7 @@ class LogsTool extends Tool
     use PagingSupport;
     use TimeRangeSupport;
     use SummarySupport;
+    use UserTagSupport;
 
     protected string $name = 'logs';
     protected string $title = 'Telescope Logs';
@@ -33,12 +35,14 @@ class LogsTool extends Tool
         try {
             if ($id = $request->get('id')) {
                 return $this->refuseTimeRangeWith($request, 'id')
+                    ?? $this->refuseUserTagWith($request, 'id')
                     ?? $this->getLogDetails($id, $repository);
             }
 
             if ($requestId = $request->get('request_id')) {
                 return $this->refuseBeforeWith($request, 'request_id')
                     ?? $this->refuseTimeRangeWith($request, 'request_id')
+                    ?? $this->refuseUserTagWith($request, 'request_id')
                     ?? $this->listLogsForRequest($requestId, $request, $repository);
             }
 
@@ -61,6 +65,7 @@ class LogsTool extends Tool
             'before' => $schema->integer()->description('Only log entries recorded before this sequence number, the cursor Telescope\'s dashboard uses to load older entries. A filtered search that reads 100 log entries gives the number to pass here to keep searching. Can\'t be combined with request_id'),
             'since' => $schema->string()->description('Only logs recorded at or after this date (anything Carbon can parse, e.g. "2026-02-24 15:00:00" or "-24 hours"). Can\'t be combined with id or request_id'),
             'until' => $schema->string()->description('Only logs recorded at or before this date. Can\'t be combined with id or request_id'),
+            'user' => $schema->string()->description('Only logs recorded under this authenticated user ID (a number, UUID or ULID; Telescope records an Auth:{id} tag on entries made while the default guard had a user). Can\'t be combined with id or request_id'),
         ];
     }
 
@@ -92,12 +97,13 @@ class LogsTool extends Tool
 
         [$since, $until] = $this->timeRange($request);
         $bounded = $since !== null || $until !== null;
+        $userTag = $this->userTag($request);
 
         $read = $bounded
-            ? $this->readEntriesInTimeRange($repository, EntryType::LOG, $request, $limit, $filter, $since, $until)
-            : $this->readEntries($repository, EntryType::LOG, $request, $limit, $filter);
-        if ($read['empty']) {
-            return Response::text("No log entries found.");
+            ? $this->readEntriesInTimeRange($repository, EntryType::LOG, $request, $limit, $filter, $since, $until, tag: $userTag)
+            : $this->readEntries($repository, EntryType::LOG, $request, $limit, $filter, tag: $userTag);
+        if ($read['empty'] || ($userTag !== null && $read['read'] === 0)) {
+            return Response::text($userTag === null ? 'No log entries found.' : $this->emptyForUserMessage('log entries', $userTag));
         }
 
         $logs = [];
@@ -116,18 +122,20 @@ class LogsTool extends Tool
             ];
         }
 
+        $userNote = $userTag !== null ? $this->userFilterNote($userTag) : '';
+
         if ($this->summaryRequested($request)) {
             return $this->summaryResponse(
                 'Log Entries',
                 $logs,
                 'level',
                 'message',
-                [],
+                $userTag !== null ? ['user_tag' => $userTag] : [],
                 null,
                 'created_at',
-                $bounded
+                ($bounded
                     ? $this->timeRangeNote($read, $limit, 'log entries')
-                    : $this->carryOnNote($read, $limit, 'log entries')
+                    : $this->carryOnNote($read, $limit, 'log entries')) . $userNote
             );
         }
 
@@ -153,10 +161,12 @@ class LogsTool extends Tool
         $table .= $bounded
             ? $this->timeRangeNote($read, $limit, 'log entries')
             : $this->carryOnNote($read, $limit, 'log entries');
-        $table .= "\n\n--- JSON Data ---\n" . json_encode([
+        $table .= $userNote;
+        $table .= "\n\n--- JSON Data ---\n" . json_encode(array_filter([
             'total' => count($logs),
             'logs' => $logs,
-        ], JSON_PRETTY_PRINT);
+            'user_tag' => $userTag,
+        ], fn($value) => $value !== null), JSON_PRETTY_PRINT);
 
         return Response::text($table);
     }
