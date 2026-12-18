@@ -1,6 +1,6 @@
 ---
 name: laravel-telescope-mcp
-description: Investigate Laravel runtime behavior through the real 19 Telescope MCP tools, with practical filtering and cross-correlation guidance.
+description: Investigate Laravel runtime behavior through the real 20 Telescope MCP tools, with practical filtering and cross-correlation guidance.
 compatible_agents:
   - Claude Code
   - Cursor
@@ -109,7 +109,7 @@ Only proceed with tool-driven analysis after installation/configuration is compl
 - `prune`: `hours` (default 24) to delete entries older than the window.
 
 ## Trend analysis
-- `stats`: `group_by` (`hour`/`day`), `type` (optional entry type) and `since`/`until` (default last 24h). Exact SQL aggregation over the entries table — use for "exceptions per hour" style questions the other tools cannot answer.
+- `stats`: `group_by` (`hour`/`day`), `type` (optional entry type) and `since`/`until` (default last 24h). Exact SQL aggregation over the entries table — use for "exceptions per hour" style questions the other tools cannot answer. Counts follow Telescope's `should_display_on_index` filter, so repeated exception classes (collapsed into their latest occurrence) don't add to older buckets; explicit timezone offsets in `since`/`until` are converted to the app timezone.
 
 ## Recommended workflows
 

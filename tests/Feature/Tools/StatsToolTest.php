@@ -71,11 +71,18 @@ test('stats tool honours the type filter', function () {
 test('stats tool supports daily buckets', function () {
     TelescopeTestHelpers::createTelescopeEntry([
         'type' => 'exception',
-        'created_at' => now()->subDay()->subHour()->format('Y-m-d H:i:s'),
+        'created_at' => '2026-12-17 10:00:00',
     ]);
-    TelescopeTestHelpers::createTelescopeEntry(['type' => 'exception']);
+    TelescopeTestHelpers::createTelescopeEntry([
+        'type' => 'exception',
+        'created_at' => '2026-12-18 10:00:00',
+    ]);
 
-    $response = (new StatsTool())->handle(new Request(['group_by' => 'day', 'since' => '-30 hours']));
+    $response = (new StatsTool())->handle(new Request([
+        'group_by' => 'day',
+        'since' => '2026-12-17 09:00:00',
+        'until' => '2026-12-18 11:00:00',
+    ]));
     $text = $response->content()->toArray()['text'] ?? '';
 
     expect($text)->toContain('(daily, all types)');
@@ -85,6 +92,34 @@ test('stats tool supports daily buckets', function () {
     expect(count($json['buckets']))->toBe(2);
     expect($json['group_by'])->toBe('day');
     expect(strlen($json['buckets'][0]['bucket']))->toBe(10);
+    expect(array_column($json['buckets'], 'bucket'))->toBe(['2026-12-18', '2026-12-17']);
+});
+
+test('stats tool counts only entries kept on Telescope index', function () {
+    TelescopeTestHelpers::createTelescopeEntry([
+        'type' => 'exception',
+        'created_at' => '2026-12-18 11:10:00',
+    ]);
+    TelescopeTestHelpers::createTelescopeEntry([
+        'type' => 'exception',
+        'created_at' => '2026-12-18 11:20:00',
+        'should_display_on_index' => false,
+    ]);
+
+    $response = (new StatsTool())->handle(new Request([
+        'since' => '2026-12-18 11:00:00',
+        'until' => '2026-12-18 12:00:00',
+    ]));
+    $text = $response->content()->toArray()['text'] ?? '';
+
+    expect($text)->toContain('exception 1')
+        ->not->toContain('exception 2');
+
+    $empty = (new StatsTool())->handle(new Request([
+        'since' => '2026-12-18 11:15:00',
+        'until' => '2026-12-18 11:25:00',
+    ]));
+    expect($empty->content()->toArray()['text'] ?? '')->toContain('No entries found in the window.');
 });
 
 test('stats tool converts a timezone offset to the application timezone', function () {
@@ -99,10 +134,29 @@ test('stats tool converts a timezone offset to the application timezone', functi
         'until' => '2026-12-18T15:59:59-03:00',
     ]));
     $text = $response->content()->toArray()['text'] ?? '';
+    $json = json_decode(trim(substr($text, (int) strpos($text, '--- JSON Data ---') + strlen('--- JSON Data ---'))), true);
 
-    expect($text)->toContain('Window: 2026-12-18 18:00:00 → 2026-12-18 18:59:59')
+    expect($text)->toContain('Window: 2026-12-18 18:00:00 → 2026-12-18 18:59:59 (UTC)')
         ->toContain('2026-12-18 18')
-        ->toContain('exception 1');
+        ->toContain('exception 1')
+        ->toContain('should_display_on_index');
+    expect($json['window']['timezone'])->toBe('UTC');
+});
+
+test('stats buckets are ordered newest first and types alphabetically', function () {
+    TelescopeTestHelpers::createTelescopeEntry(['type' => 'view', 'created_at' => '2026-12-18 11:10:00']);
+    TelescopeTestHelpers::createTelescopeEntry(['type' => 'cache', 'created_at' => '2026-12-18 11:20:00']);
+    TelescopeTestHelpers::createTelescopeEntry(['type' => 'view', 'created_at' => '2026-12-18 10:10:00']);
+
+    $response = (new StatsTool())->handle(new Request([
+        'since' => '2026-12-18 10:00:00',
+        'until' => '2026-12-18 12:00:00',
+    ]));
+    $text = $response->content()->toArray()['text'] ?? '';
+    $json = json_decode(trim(substr($text, (int) strpos($text, '--- JSON Data ---') + strlen('--- JSON Data ---'))), true);
+
+    expect(array_column($json['buckets'], 'bucket'))->toBe(['2026-12-18 11', '2026-12-18 10']);
+    expect(array_keys((array) $json['buckets'][0]['types']))->toBe(['cache', 'view']);
 });
 
 test('stats bucket expression adapts to each database driver', function (string $driver, string $groupBy, string $expected) {
@@ -134,6 +188,15 @@ test('an invalid group_by fails clearly', function () {
 
     expect($response->isError())->toBeTrue();
     expect($response->content()->toArray()['text'] ?? '')->toContain("group_by must be 'hour' or 'day'");
+});
+
+test('a non-string type is rejected cleanly', function () {
+    foreach ([123, ['exception'], true] as $type) {
+        $response = (new StatsTool())->handle(new Request(['type' => $type]));
+
+        expect($response->isError())->toBeTrue();
+        expect($response->content()->toArray()['text'] ?? '')->toContain('type must be a string');
+    }
 });
 
 test('stats tool refuses a reversed window', function () {

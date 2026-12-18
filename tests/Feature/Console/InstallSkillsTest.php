@@ -152,7 +152,7 @@ test('detectAiAgents detects existing directories', function () {
     expect($result)->toBeArray();
 });
 
-test('TOOLS.md documents all 19 tools', function () {
+test('TOOLS.md documents all 20 tools', function () {
     $toolsPath = realpath(__DIR__ . '/../../../resources/boost/skills/telescope-mcp-debugging/references/TOOLS.md');
     $content = file_get_contents($toolsPath);
 
@@ -168,14 +168,15 @@ test('TOOLS.md documents all 19 tools', function () {
         'events',
         'gates',
         'http-client',
+        'jobs',
         'mail',
         'models',
         'notifications',
         'prune',
         'redis',
         'schedule',
+        'stats',
         'views',
-        'views', // intentional duplicate check - will match at least once
     ];
 
     foreach (array_unique($expectedTools) as $tool) {

@@ -14,8 +14,9 @@ use LucianoTonet\TelescopeMcp\Support\DateFormatter;
 /**
  * Tool that aggregates Telescope entries into hourly or daily counts.
  *
- * An SQL GROUP BY over the indexed created_at column — the trend analysis the
- * Telescope dashboard does not offer. Counts are exact, not memory-sampled.
+ * An exact SQL GROUP BY over a created_at range — the range filter uses the
+ * created_at index and the grouping aggregates the filtered rows, so counts
+ * are not memory-sampled.
  */
 class StatsTool extends Tool
 {
@@ -29,9 +30,11 @@ class StatsTool extends Tool
     public function handle(Request $request, $repository = null): Response
     {
         try {
+            $timezone = config('app.timezone', 'UTC');
+
             [$since, $until] = $this->timeRange($request);
 
-            $until ??= now();
+            $until ??= now($timezone);
             $since ??= $until->copy()->subDay();
 
             $groupBy = (string) $request->string('group_by', 'hour');
@@ -40,9 +43,12 @@ class StatsTool extends Tool
             }
 
             $type = $request->get('type');
+            if ($type !== null && ! is_string($type)) {
+                return Response::error('Error: type must be a string.');
+            }
 
             return $this->render($request, $since, $until, $groupBy, $type);
-        } catch (\Exception $e) {
+        } catch (\Throwable $e) {
             return Response::error('Error: ' . $e->getMessage());
         }
     }
@@ -67,7 +73,10 @@ class StatsTool extends Tool
             ->where('created_at', '>=', $since->format('Y-m-d H:i:s'))
             ->where('created_at', '<=', $until->format('Y-m-d H:i:s'))
             // Same filter the repository applies to listings without a
-            // tag/batch (EntryModel::filter), so the counts match a drill-down.
+            // tag/batch/family filter (EntryModel::filter), so counts match a
+            // drill-down. Telescope sets this flag false on older occurrences
+            // of a repeated exception family, so those collapse into the
+            // latest occurrence and older buckets can undercount them.
             ->where('should_display_on_index', true);
 
         if ($type !== null && $type !== '') {
@@ -76,6 +85,7 @@ class StatsTool extends Tool
 
         $rows = $query->groupByRaw("{$bucketExpression}, type")
             ->orderByRaw("{$bucketExpression} desc")
+            ->orderBy('type')
             ->get();
 
         $buckets = [];
@@ -90,9 +100,12 @@ class StatsTool extends Tool
         $label = $groupBy === 'day' ? 'daily' : 'hourly';
         $scope = $type !== null && $type !== '' ? "type: {$type}" : 'all types';
 
+        $timezone = $since->getTimezone()->getName();
+
         $output = "Telescope Entry Counts ({$label}, {$scope}):\n\n";
-        $output .= 'Window: ' . DateFormatter::format($since) . ' → ' . DateFormatter::format($until) . "\n";
-        $output .= "Exact SQL aggregation over the entries table.\n\n";
+        $output .= 'Window: ' . DateFormatter::format($since) . ' → ' . DateFormatter::format($until) . " ({$timezone})\n";
+        $output .= "Exact SQL aggregation over the entries table.\n";
+        $output .= "Counts only entries Telescope keeps on its index (should_display_on_index); repeated exceptions collapse into their latest occurrence, so older buckets may undercount them.\n\n";
 
         if ($buckets === []) {
             $output .= "No entries found in the window.\n";
@@ -112,6 +125,7 @@ class StatsTool extends Tool
             'window' => [
                 'since' => DateFormatter::format($since),
                 'until' => DateFormatter::format($until),
+                'timezone' => $timezone,
             ],
             'group_by' => $groupBy,
             'type' => $type !== null && $type !== '' ? $type : null,
@@ -128,9 +142,9 @@ class StatsTool extends Tool
     }
 
     /**
-     * Bucketing truncates the stored created_at string. The expression is
-     * driver-specific because the column is TEXT in SQLite and MySQL but a
-     * timestamp in Postgres/SQL Server.
+     * Bucketing truncates created_at as ISO text. The expression is
+     * driver-specific because the column is text in SQLite, DATETIME in MySQL
+     * (implicitly cast by SUBSTR) and a timestamp type in Postgres/SQL Server.
      */
     protected function bucketExpression(string $connection, string $groupBy): string
     {

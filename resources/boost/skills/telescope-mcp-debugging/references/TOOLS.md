@@ -349,16 +349,18 @@ Lists and analyzes Redis command executions recorded by Telescope.
 
 ## stats
 
-Aggregates Telescope entries into hourly or daily counts per entry type. Exact SQL GROUP BY over the indexed created_at column — the trend analysis the dashboard does not offer.
+Aggregates Telescope entries into hourly or daily counts per entry type. Exact SQL GROUP BY over a `created_at` range (the range filter uses its index) — the trend analysis the dashboard does not offer.
 
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
 | `group_by` | string | hour | Bucket size. Enum: `hour`, `day` |
 | `type` | string | — | Count only this entry type (e.g. `exception`, `request`, `query`). Omit for all types |
-| `since` | string | −24 hours | Start of the window (Carbon-parsable) |
-| `until` | string | now | End of the window (Carbon-parsable) |
+| `since` | string | −24 hours | Start of the window (Carbon-parsable; explicit offsets convert to the app timezone) |
+| `until` | string | now | End of the window (Carbon-parsable; explicit offsets convert to the app timezone) |
 
-**Output:** one row per bucket with total entries and a per-type breakdown, plus JSON with the same data.
+**Output:** one row per bucket with total entries and a per-type breakdown, plus JSON with the same data. The window is shown in the application timezone (also `window.timezone` in JSON).
+
+**Note:** counts only entries Telescope keeps on its index (`should_display_on_index`), the same filter the listings use. Repeated exception classes collapse into their latest occurrence, so older buckets can undercount them.
 
 **When to use:** Rate checks after a deploy ("errors per hour since 15:00"), spotting spikes, and answering "how many X per hour/day" questions the other tools cannot answer.
 

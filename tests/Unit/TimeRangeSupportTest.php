@@ -75,6 +75,18 @@ test('timezone offsets convert to a non-UTC application timezone', function () {
     expect($since->getTimezone()->getName())->toBe('America/Sao_Paulo');
 });
 
+test('naive date strings are parsed in the app timezone even when PHP default differs', function () {
+    config(['app.timezone' => 'America/Sao_Paulo']);
+    $harness = new TimeRangeSupportHarness();
+
+    // PHP's default timezone is still UTC in the test process; the naive
+    // string must be read as Sao Paulo wall-clock time, not shifted from UTC.
+    [$since] = $harness->range(new Request(['since' => '2026-12-18 15:00:00']));
+
+    expect($since->format('Y-m-d H:i:s'))->toBe('2026-12-18 15:00:00');
+    expect($since->getTimezone()->getName())->toBe('America/Sao_Paulo');
+});
+
 test('time boundaries reject values Carbon cannot parse', function () {
     $harness = new TimeRangeSupportHarness();
 

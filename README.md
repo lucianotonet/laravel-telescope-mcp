@@ -361,9 +361,10 @@ the tools' filters and `request_id` lookups.
 ### Trend analysis (`stats`)
 
 `stats` is an aggregation the Telescope dashboard does not offer: exact
-hourly/daily counts per entry type, computed with a single indexed SQL
-`GROUP BY` over the entries table (not memory-sampled). Useful for "exceptions
-per hour over the last 24h" and rate checks after a deploy.
+hourly/daily counts per entry type, computed with a single SQL `GROUP BY`
+over the entries table range-filtered on the indexed `created_at` column
+(not memory-sampled). Useful for "exceptions per hour over the last 24h" and
+rate checks after a deploy.
 
 ```
 @laravel-telescope-mcp stats --group_by hour --since "-24 hours"
@@ -372,7 +373,13 @@ per hour over the last 24h" and rate checks after a deploy.
 
 Parameters: `group_by` (`hour`/`day`, default `hour`), optional `type` filter,
 and `since`/`until` (same date parsing as the time windows above; defaults to
-the last 24 hours).
+the last 24 hours). Windows are shown in the application timezone; an explicit
+offset or timezone in `since`/`until` is converted to it.
+
+Counts follow Telescope's listing filter (`should_display_on_index = true`):
+entries hidden from the index — such as older occurrences of a repeated
+exception class, which Telescope collapses into its latest occurrence — are
+excluded, so past buckets can undercount repeated exceptions.
 
 ### Natural Language Queries
 
