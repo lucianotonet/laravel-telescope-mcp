@@ -76,7 +76,7 @@ Only proceed with tool-driven analysis after installation/configuration is compl
 - `exceptions`: `request_id`, `since`, `until`.
 - `logs`: `request_id`, `level`, `message`, `before`, `since`, `until`.
 - `mode` (string, `full` by default; `summary` opt-in): on `requests`, `exceptions`, `queries`, `logs` and `http-client`, get counts by class/level/status/SQL shape plus three recent examples instead of the full rows. Use it first when a result set may be large, then drop it for the entries that matter.
-- `user` (integer): narrow `requests`, `exceptions`, `queries`, `logs` and `http-client` to entries made by an authenticated user (Telescope records an `Auth:{id}` tag on every entry). Combinable with other list filters; not valid with `id`, `request_id` or `path`.
+- `user` (string): narrow `requests`, `exceptions`, `queries`, `logs` and `http-client` to entries made while the default guard had a user — Telescope records an `Auth:{id}` tag on every such entry. The value is whatever `getAuthIdentifier()` returns: number, UUID or ULID. Combinable with other list filters; not valid with `id`, `request_id` or `path`. Note the coverage: jobs, commands and requests where the user is resolved on a non-default guard (e.g. Sanctum) may lack the tag and stay out of the results; an empty result names the tag searched so a miss is not mistaken for a bug.
 
 ### Request and performance analysis
 - `requests`: `method`, `status`, `path`, `include_related`, `include_queries`, `before`, `mode`, `user`.

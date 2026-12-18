@@ -65,7 +65,7 @@ class LogsTool extends Tool
             'before' => $schema->integer()->description('Only log entries recorded before this sequence number, the cursor Telescope\'s dashboard uses to load older entries. A filtered search that reads 100 log entries gives the number to pass here to keep searching. Can\'t be combined with request_id'),
             'since' => $schema->string()->description('Only logs recorded at or after this date (anything Carbon can parse, e.g. "2026-02-24 15:00:00" or "-24 hours"). Can\'t be combined with id or request_id'),
             'until' => $schema->string()->description('Only logs recorded at or before this date. Can\'t be combined with id or request_id'),
-            'user' => $schema->integer()->description('Only logs recorded under this authenticated user ID (Telescope records an Auth:{id} tag on every entry). Can\'t be combined with id or request_id'),
+            'user' => $schema->string()->description('Only logs recorded under this authenticated user ID (a number, UUID or ULID; Telescope records an Auth:{id} tag on every entry). Can\'t be combined with id or request_id'),
         ];
     }
 
@@ -100,10 +100,10 @@ class LogsTool extends Tool
         $userTag = $this->userTag($request);
 
         $read = $bounded
-            ? $this->readEntriesInTimeRange($repository, EntryType::LOG, $request, $limit, $filter, $since, $until, 100, $userTag)
-            : $this->readEntries($repository, EntryType::LOG, $request, $limit, $filter, 100, $userTag);
-        if ($read['empty']) {
-            return Response::text("No log entries found.");
+            ? $this->readEntriesInTimeRange($repository, EntryType::LOG, $request, $limit, $filter, $since, $until, tag: $userTag)
+            : $this->readEntries($repository, EntryType::LOG, $request, $limit, $filter, tag: $userTag);
+        if ($read['empty'] || ($userTag !== null && $read['read'] === 0)) {
+            return Response::text($userTag === null ? 'No log entries found.' : $this->emptyForUserMessage('log entries', $userTag));
         }
 
         $logs = [];

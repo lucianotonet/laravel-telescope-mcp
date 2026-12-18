@@ -63,7 +63,7 @@ class RequestsTool extends Tool
             'before' => $schema->integer()->description('Only requests recorded before this sequence number, the cursor Telescope\'s dashboard uses to load older entries. A filtered search that reads 100 requests gives the number to pass here to keep searching'),
             'since' => $schema->string()->description('Only requests recorded at or after this date (anything Carbon can parse, e.g. "2026-02-24 15:00:00" or "-24 hours"). Can\'t be combined with id'),
             'until' => $schema->string()->description('Only requests recorded at or before this date. Can\'t be combined with id'),
-            'user' => $schema->integer()->description('Only requests made by this authenticated user ID (Telescope records an Auth:{id} tag on every entry). Can\'t be combined with id'),
+            'user' => $schema->string()->description('Only requests made by this authenticated user ID (a number, UUID or ULID; Telescope records an Auth:{id} tag on every entry). Can\'t be combined with id'),
             'include_related' => $schema->boolean()->default(true)->description('Include summary of related entries'),
             'include_queries' => $schema->boolean()->default(false)->description('Include detailed queries associated with this request'),
         ];
@@ -105,10 +105,10 @@ class RequestsTool extends Tool
         $userTag = $this->userTag($request);
 
         $read = $bounded
-            ? $this->readEntriesInTimeRange($repository, EntryType::REQUEST, $request, $limit, $filter, $since, $until, 100, $userTag)
-            : $this->readEntries($repository, EntryType::REQUEST, $request, $limit, $filter, 100, $userTag);
-        if ($read['empty']) {
-            return Response::text("No requests found.");
+            ? $this->readEntriesInTimeRange($repository, EntryType::REQUEST, $request, $limit, $filter, $since, $until, tag: $userTag)
+            : $this->readEntries($repository, EntryType::REQUEST, $request, $limit, $filter, tag: $userTag);
+        if ($read['empty'] || ($userTag !== null && $read['read'] === 0)) {
+            return Response::text($userTag === null ? 'No requests found.' : $this->emptyForUserMessage('requests', $userTag));
         }
 
         $requests = [];

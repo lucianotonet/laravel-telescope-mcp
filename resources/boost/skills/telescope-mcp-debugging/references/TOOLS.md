@@ -6,7 +6,7 @@ Complete parameter documentation for all 19 MCP tools. Each tool queries Laravel
 
 **Time windows:** `requests`, `exceptions`, `queries`, `logs` and `http-client` accept inclusive `since` / `until` on list calls. Dates are parsed by Carbon (`2026-02-24 15:00:00`, `-24 hours`, `today`). The search reads pages back to `since` (up to 50) and reports the next `before` cursor when it stops early. Not valid with `id` or `request_id`; the `path` lookup of `queries` is excluded too (`requests` treats `path` as a filter and accepts it).
 
-**User filter:** the same five tools accept `user` (authenticated user ID) on list calls, resolved through the `Auth:{id}` tag Telescope records automatically on every entry. Index-backed, combinable with other list filters, not valid with `id`, `request_id` or `path`.
+**User filter:** the same five tools accept `user` (the value `getAuthIdentifier()` returns: number, UUID or ULID) on list calls, resolved through the `Auth:{id}` tag Telescope records on every entry made while the default guard had a user. Index-backed, combinable with other list filters, not valid with `id`, `request_id` or `path`. Coverage note: jobs, commands and other-guard requests lack the tag; an empty result names the tag searched.
 **Compact output:** `requests`, `exceptions`, `queries`, `logs` and `http-client` accept `mode: summary` on list calls: counts grouped by class/level/status/SQL shape plus three recent examples, with a compact JSON payload. `mode: full` (the default) keeps the existing table and complete JSON.
 
 ---
@@ -28,7 +28,7 @@ Lists and analyzes HTTP requests recorded by Telescope.
 | `since` | string | — | Only requests recorded at or after this date (Carbon-parsable). Can't be combined with `id` |
 | `until` | string | — | Only requests recorded at or before this date (Carbon-parsable). Can't be combined with `id` |
 | `mode` | string | full | `summary` returns counts by status code plus three recent examples instead of the full table and JSON |
-| `user` | integer | — | Only requests made by this authenticated user ID (uses the `Auth:{id}` tag). Can't be combined with `id` |
+| `user` | string | — | Only requests made by this authenticated user ID (number, UUID or ULID; uses the `Auth:{id}` tag). Can't be combined with `id` |
 
 **When to use:** Investigating HTTP traffic, finding specific endpoints, understanding request lifecycle.
 
@@ -51,7 +51,7 @@ Lists and analyzes log entries recorded by Telescope.
 | `since` | string | — | Only logs recorded at or after this date (Carbon-parsable). Can't be combined with `id` or `request_id` |
 | `until` | string | — | Only logs recorded at or before this date (Carbon-parsable). Can't be combined with `id` or `request_id` |
 | `mode` | string | full | `summary` returns counts by level plus three recent examples instead of the full table and JSON |
-| `user` | integer | — | Only logs recorded under this authenticated user ID (uses the `Auth:{id}` tag). Can't be combined with `id` or `request_id` |
+| `user` | string | — | Only logs recorded under this authenticated user ID (number, UUID or ULID; uses the `Auth:{id}` tag). Can't be combined with `id` or `request_id` |
 
 **When to use:** Reviewing application log output, filtering by severity, finding logs from a specific request.
 
@@ -71,7 +71,7 @@ Displays exceptions recorded by Telescope with complete error details.
 | `since` | string | — | Only exceptions recorded at or after this date (Carbon-parsable). Can't be combined with `id` or `request_id` |
 | `until` | string | — | Only exceptions recorded at or before this date (Carbon-parsable). Can't be combined with `id` or `request_id` |
 | `mode` | string | full | `summary` returns counts by exception class plus three recent examples instead of the full table and JSON |
-| `user` | integer | — | Only exceptions recorded under this authenticated user ID (uses the `Auth:{id}` tag). Can't be combined with `id` or `request_id` |
+| `user` | string | — | Only exceptions recorded under this authenticated user ID (number, UUID or ULID; uses the `Auth:{id}` tag). Can't be combined with `id` or `request_id` |
 
 **When to use:** Investigating application errors, viewing stack traces, finding exceptions from specific requests.
 
@@ -94,7 +94,7 @@ Lists and analyzes database queries recorded by Telescope.
 | `since` | string | — | Only queries recorded at or after this date (Carbon-parsable). Can't be combined with `id`, `path` or `request_id` |
 | `until` | string | — | Only queries recorded at or before this date (Carbon-parsable). Can't be combined with `id`, `path` or `request_id` |
 | `mode` | string | full | `summary` returns counts by SQL shape plus three recent examples instead of the full table and JSON |
-| `user` | integer | — | Only queries recorded under this authenticated user ID (uses the `Auth:{id}` tag). Can't be combined with `id`, `path` or `request_id` |
+| `user` | string | — | Only queries recorded under this authenticated user ID (number, UUID or ULID; uses the `Auth:{id}` tag). Can't be combined with `id`, `path` or `request_id` |
 
 **Priority:** `path` > `request_id` > generic list.
 
@@ -229,7 +229,7 @@ Lists and analyzes outgoing HTTP requests made by Laravel's HTTP client.
 | `since` | string | — | Only client requests recorded at or after this date (Carbon-parsable). Can't be combined with `id` |
 | `until` | string | — | Only client requests recorded at or before this date (Carbon-parsable). Can't be combined with `id` |
 | `mode` | string | full | `summary` returns counts by status code plus three recent examples instead of the full table and JSON |
-| `user` | integer | — | Only client requests made under this authenticated user ID (uses the `Auth:{id}` tag). Can't be combined with `id` |
+| `user` | string | — | Only client requests made under this authenticated user ID (number, UUID or ULID; uses the `Auth:{id}` tag). Can't be combined with `id` |
 
 **When to use:** Debugging third-party API calls, monitoring outgoing HTTP traffic, checking response times.
 

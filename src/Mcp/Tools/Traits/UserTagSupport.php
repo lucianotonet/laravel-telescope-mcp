@@ -17,8 +17,9 @@ trait UserTagSupport
 {
     /**
      * The `Auth:{id}` tag for the request's `user` parameter, or null when the
-     * caller did not ask for one. A non-numeric `user` fails loudly instead of
-     * silently matching nothing.
+     * caller did not ask for one. `getAuthIdentifier()` can be a number, a
+     * UUID or a ULID depending on the app's user model, so the value goes to
+     * the query as a binding; only obvious garbage is refused.
      */
     protected function userTag(Request $request): ?string
     {
@@ -28,8 +29,8 @@ trait UserTagSupport
             return null;
         }
 
-        if (! ctype_digit((string) $user)) {
-            throw new \InvalidArgumentException('user must be the authenticated user ID, e.g. user: 7.');
+        if (! is_scalar($user) || is_bool($user) || ! preg_match('/^[\w.\-]{1,64}$/', (string) $user)) {
+            throw new \InvalidArgumentException('user must be the authenticated user ID (a number, UUID or ULID), e.g. user: 7.');
         }
 
         return 'Auth:' . $user;
@@ -52,5 +53,18 @@ trait UserTagSupport
         }
 
         return Response::error("Error: user can't be combined with {$parameter}.");
+    }
+
+    /**
+     * The empty result message for a list narrowed by the user tag: with three
+     * possible reasons for an empty result (the user did nothing, the tag was
+     * never recorded, or the ID is wrong), the response should say which tag
+     * was searched.
+     */
+    protected function emptyForUserMessage(string $noun, string $userTag): string
+    {
+        return "No {$noun} found for user " . substr($userTag, strlen('Auth:')) . " (tag {$userTag}). "
+            . "Telescope only records the {$userTag} tag on entries made while the default guard had a user — "
+            . 'jobs, commands and requests on other guards are left out.';
     }
 }

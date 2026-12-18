@@ -75,7 +75,7 @@ class QueriesTool extends Tool
             'before' => $schema->integer()->description('Only queries recorded before this sequence number, the cursor Telescope\'s dashboard uses to load older entries. A slow search that may have more gives the number to pass here to keep searching. Can\'t be combined with path or request_id'),
             'since' => $schema->string()->description('Only queries recorded at or after this date (anything Carbon can parse, e.g. "2026-02-24 15:00:00" or "-24 hours"). Can\'t be combined with id, path or request_id'),
             'until' => $schema->string()->description('Only queries recorded at or before this date. Can\'t be combined with id, path or request_id'),
-            'user' => $schema->integer()->description('Only queries recorded under this authenticated user ID (Telescope records an Auth:{id} tag on every entry). Can\'t be combined with id, path or request_id'),
+            'user' => $schema->string()->description('Only queries recorded under this authenticated user ID (a number, UUID or ULID; Telescope records an Auth:{id} tag on every entry). Can\'t be combined with id, path or request_id'),
         ];
     }
 
@@ -108,10 +108,10 @@ class QueriesTool extends Tool
         $userTag = $this->userTag($request);
 
         $read = $bounded
-            ? $this->readEntriesInTimeRange($repository, EntryType::QUERY, $request, $limit, $filter, $since, $until, $window, $userTag)
-            : $this->readEntries($repository, EntryType::QUERY, $request, $limit, $filter, $window, $userTag);
-        if ($read['empty']) {
-            return Response::text("No queries found.");
+            ? $this->readEntriesInTimeRange($repository, EntryType::QUERY, $request, $limit, $filter, $since, $until, window: $window, tag: $userTag)
+            : $this->readEntries($repository, EntryType::QUERY, $request, $limit, $filter, window: $window, tag: $userTag);
+        if ($read['empty'] || ($userTag !== null && $read['read'] === 0)) {
+            return Response::text($userTag === null ? 'No queries found.' : $this->emptyForUserMessage('queries', $userTag));
         }
 
         $queries = [];
