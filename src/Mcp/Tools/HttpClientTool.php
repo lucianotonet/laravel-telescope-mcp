@@ -10,6 +10,7 @@ use Laravel\Telescope\Contracts\EntriesRepository;
 use Laravel\Telescope\EntryType;
 use LucianoTonet\TelescopeMcp\Mcp\Tools\Traits\PagingSupport;
 use LucianoTonet\TelescopeMcp\Mcp\Tools\Traits\TimeRangeSupport;
+use LucianoTonet\TelescopeMcp\Mcp\Tools\Traits\SummarySupport;
 use LucianoTonet\TelescopeMcp\Support\DateFormatter;
 
 /**
@@ -19,6 +20,7 @@ class HttpClientTool extends Tool
 {
     use PagingSupport;
     use TimeRangeSupport;
+    use SummarySupport;
 
     protected string $name = 'http-client';
     protected string $title = 'Telescope HTTP Client';
@@ -42,6 +44,7 @@ class HttpClientTool extends Tool
         return [
             'id' => $schema->string()->description('ID of specific HTTP client request'),
             'limit' => $schema->integer()->default(50)->description('Max requests'),
+            'mode' => $schema->string()->enum(['full', 'summary'])->default('full')->description('Use summary for counts by status code plus a few recent examples instead of the full table and JSON'),
             'method' => $schema->string()->description('Filter by HTTP method (GET, POST, etc), within 100 requests at a time (see before)'),
             'status' => $schema->integer()->description('Filter by HTTP status code, within 100 requests at a time (see before)'),
             'url' => $schema->string()->description('Filter by URL (partial match), within 100 requests at a time (see before)'),
@@ -102,6 +105,21 @@ class HttpClientTool extends Tool
                 'duration' => isset($content['duration']) ? round($content['duration'] / 1000, 2) : 0,
                 'created_at' => DateFormatter::format($entry->createdAt),
             ];
+        }
+
+        if ($this->summaryRequested($request)) {
+            return $this->summaryResponse(
+                'HTTP Client Requests',
+                $requests,
+                'status',
+                'url',
+                [],
+                null,
+                'created_at',
+                $bounded
+                    ? $this->timeRangeNote($read, $limit, 'requests')
+                    : $this->carryOnNote($read, $limit, 'requests')
+            );
         }
 
         $table = "HTTP Client Requests:\n\n";

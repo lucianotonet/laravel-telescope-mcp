@@ -11,6 +11,7 @@ use Laravel\Telescope\EntryType;
 use LucianoTonet\TelescopeMcp\Mcp\Tools\Traits\BatchQuerySupport;
 use LucianoTonet\TelescopeMcp\Mcp\Tools\Traits\PagingSupport;
 use LucianoTonet\TelescopeMcp\Mcp\Tools\Traits\TimeRangeSupport;
+use LucianoTonet\TelescopeMcp\Mcp\Tools\Traits\SummarySupport;
 use LucianoTonet\TelescopeMcp\Support\DateFormatter;
 
 /**
@@ -21,6 +22,7 @@ class RequestsTool extends Tool
     use BatchQuerySupport;
     use PagingSupport;
     use TimeRangeSupport;
+    use SummarySupport;
 
     protected string $name = 'requests';
     protected string $title = 'Telescope Requests';
@@ -49,6 +51,7 @@ class RequestsTool extends Tool
         return [
             'id' => $schema->string()->description('ID of specific request'),
             'limit' => $schema->integer()->default(50)->description('Max requests'),
+            'mode' => $schema->string()->enum(['full', 'summary'])->default('full')->description('Use summary for counts by status code plus a few recent examples instead of the full table and JSON'),
             'method' => $schema->string()->description('Filter by HTTP method, within 100 requests at a time (see before)'),
             'status' => $schema->integer()->description('Filter by status code, within 100 requests at a time (see before)'),
             'path' => $schema->string()->description('Filter by path, within 100 requests at a time (see before)'),
@@ -113,6 +116,21 @@ class RequestsTool extends Tool
                 'duration' => $content['duration'] ?? 0,
                 'created_at' => DateFormatter::format($entry->createdAt ?? null),
             ];
+        }
+
+        if ($this->summaryRequested($request)) {
+            return $this->summaryResponse(
+                'HTTP Requests',
+                $requests,
+                'status',
+                'uri',
+                [],
+                null,
+                'created_at',
+                $bounded
+                    ? $this->timeRangeNote($read, $limit, 'requests')
+                    : $this->carryOnNote($read, $limit, 'requests')
+            );
         }
 
         $table = "HTTP Requests:\n\n";

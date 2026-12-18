@@ -11,6 +11,7 @@ use Laravel\Telescope\EntryType;
 use LucianoTonet\TelescopeMcp\Mcp\Tools\Traits\BatchQuerySupport;
 use LucianoTonet\TelescopeMcp\Mcp\Tools\Traits\PagingSupport;
 use LucianoTonet\TelescopeMcp\Mcp\Tools\Traits\TimeRangeSupport;
+use LucianoTonet\TelescopeMcp\Mcp\Tools\Traits\SummarySupport;
 use LucianoTonet\TelescopeMcp\Support\DateFormatter;
 
 /**
@@ -21,6 +22,7 @@ class LogsTool extends Tool
     use BatchQuerySupport;
     use PagingSupport;
     use TimeRangeSupport;
+    use SummarySupport;
 
     protected string $name = 'logs';
     protected string $title = 'Telescope Logs';
@@ -52,6 +54,7 @@ class LogsTool extends Tool
             'id' => $schema->string()->description('ID of the specific log entry to view details'),
             'request_id' => $schema->string()->description('Filter logs by the request ID they belong to (uses batch_id grouping)'),
             'limit' => $schema->integer()->default(50)->description('Maximum number of log entries to return'),
+            'mode' => $schema->string()->enum(['full', 'summary'])->default('full')->description('Use summary for counts by log level plus a few recent examples instead of the full table and JSON'),
             'level' => $schema->string()->enum(['debug', 'info', 'notice', 'warning', 'error', 'critical', 'alert', 'emergency'])
                 ->description('Filter by log level, within 100 log entries at a time (see before)'),
             'message' => $schema->string()->description('Filter by log message content, within 100 log entries at a time (see before)'),
@@ -111,6 +114,21 @@ class LogsTool extends Tool
                 'message' => $message,
                 'created_at' => $createdAt,
             ];
+        }
+
+        if ($this->summaryRequested($request)) {
+            return $this->summaryResponse(
+                'Log Entries',
+                $logs,
+                'level',
+                'message',
+                [],
+                null,
+                'created_at',
+                $bounded
+                    ? $this->timeRangeNote($read, $limit, 'log entries')
+                    : $this->carryOnNote($read, $limit, 'log entries')
+            );
         }
 
         $table = "Log Entries:\n\n";
@@ -185,6 +203,13 @@ class LogsTool extends Tool
                 'message' => $message,
                 'created_at' => $createdAt,
             ];
+        }
+
+        if ($this->summaryRequested($request)) {
+            return $this->summaryResponse('Logs for Request', $logs, 'level', 'message', [
+                'request_id' => $requestId,
+                'batch_id' => $batchId,
+            ]);
         }
 
         $table = "Logs for Request: {$requestId}\n";

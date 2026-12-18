@@ -11,7 +11,9 @@ use Laravel\Telescope\EntryType;
 use LucianoTonet\TelescopeMcp\Mcp\Tools\Traits\BatchQuerySupport;
 use LucianoTonet\TelescopeMcp\Mcp\Tools\Traits\PagingSupport;
 use LucianoTonet\TelescopeMcp\Mcp\Tools\Traits\TimeRangeSupport;
+use LucianoTonet\TelescopeMcp\Mcp\Tools\Traits\SummarySupport;
 use LucianoTonet\TelescopeMcp\Support\DateFormatter;
+use LucianoTonet\TelescopeMcp\Support\ResultSummarizer;
 
 /**
  * Tool for interacting with database queries recorded by Telescope
@@ -21,6 +23,7 @@ class QueriesTool extends Tool
     use BatchQuerySupport;
     use PagingSupport;
     use TimeRangeSupport;
+    use SummarySupport;
 
     protected string $name = 'queries';
     protected string $title = 'Telescope Database Queries';
@@ -62,6 +65,7 @@ class QueriesTool extends Tool
             'path' => $schema->string()->description('Get queries for the most recent request matching this path (e.g., /api/users)'),
             'request_id' => $schema->string()->description('Filter queries by a specific Request ID (ID returned by the requests tool)'),
             'limit' => $schema->integer()->default(50)->description('Maximum number of queries to return'),
+            'mode' => $schema->string()->enum(['full', 'summary'])->default('full')->description('Use summary for counts by SQL shape plus a few recent examples instead of the full table and JSON'),
             'slow' => $schema->boolean()->default(false)->description('Filter only slow queries (>100ms), within up to 1,000 queries at a time (see before)'),
             'before' => $schema->integer()->description('Only queries recorded before this sequence number, the cursor Telescope\'s dashboard uses to load older entries. A slow search that may have more gives the number to pass here to keep searching. Can\'t be combined with path or request_id'),
             'since' => $schema->string()->description('Only queries recorded at or after this date (anything Carbon can parse, e.g. "2026-02-24 15:00:00" or "-24 hours"). Can\'t be combined with id, path or request_id'),
@@ -119,6 +123,21 @@ class QueriesTool extends Tool
             ];
         }
 
+
+        if ($this->summaryRequested($request)) {
+            return $this->summaryResponse(
+                'Database Queries',
+                $queries,
+                'sql',
+                'duration',
+                [],
+                [ResultSummarizer::class, 'shape'],
+                'created_at',
+                $bounded
+                    ? $this->timeRangeNote($read, $limit, 'queries')
+                    : $this->carryOnNote($read, $limit, 'queries')
+            );
+        }
 
         // Tabular formatting for readability
         $table = "Database Queries:\n\n";
@@ -207,6 +226,13 @@ class QueriesTool extends Tool
                 'file' => $content['file'] ?? null,
                 'line' => $content['line'] ?? null,
             ];
+        }
+
+        if ($this->summaryRequested($request)) {
+            return $this->summaryResponse('Queries for Request', $queries, 'sql', 'duration', [
+                'request_id' => $requestId,
+                'batch_id' => $batchId,
+            ], [ResultSummarizer::class, 'shape']);
         }
 
         // Tabular formatting with request context

@@ -6,6 +6,7 @@ All notable changes to `laravel-telescope-mcp` will be documented in this file.
 
 ### Added
 - `since` and `until` on the `requests`, `exceptions`, `queries`, `logs` and `http-client` list calls, for incident windows such as `since: '2026-02-24 15:00:00'` or `since: '-24 hours'`. A bounded search reads Telescope's entry pages until it passes `since` (up to 50 pages), applies the tool's own filters inside the window and reports how far back it got and which `before` cursor continues the search. Both bounds are inclusive and use the entry's recorded time. Rejected on `id`, `request_id` and `path` lookups, which do not page the global entry stream. (#9)
+- Optional `mode: summary` on `requests`, `exceptions`, `queries`, `logs` and `http-client` list calls: counts grouped by exception class, log level, status code or SQL shape (with percentages) plus the three most recent examples, and a compact JSON payload instead of every row. `mode: full` remains the default, so existing clients are unaffected. Works with the tools' filters and `request_id` lookups. (#8)
 
 ## [1.4.2] - 2026-12-17
 

@@ -320,6 +320,9 @@ Once connected, you can use the MCP tools directly in your AI assistant:
 
 # Error logs from the last 24 hours (relative dates are parsed by Carbon)
 @laravel-telescope-mcp logs --level error --since "-24 hours"
+
+# Compact breakdown instead of a large list of exception rows
+@laravel-telescope-mcp exceptions --mode summary --limit 50
 ```
 
 ### Time windows (`since` / `until`)
@@ -335,6 +338,16 @@ got and, when it did not reach `since`, which `before` cursor to pass to keep
 going. `since`/`until` can't be combined with `id` or `request_id` lookups, nor
 with the `path` lookup of `queries` (`requests` treats `path` as a filter and
 accepts it); `groupBy` aggregation is not part of this feature.
+
+### Compact summaries (`mode: summary`)
+
+`requests`, `exceptions`, `queries`, `logs` and `http-client` accept an
+optional `mode: summary` on list calls. It returns counts grouped by the field
+that matters for that tool (exception class, log level, status code or SQL
+shape), percentages and the three most recent examples, with a compact JSON
+payload instead of every row. The default `mode: full` is unchanged, so clients
+that parse the full table and JSON are not affected. Summaries also work with
+the tools' filters and `request_id` lookups.
 
 ### Natural Language Queries
 
@@ -356,6 +369,11 @@ All 19 MCP tools are fully operational and provide structured responses with bot
 | **Queries** | ✅ | Monitors database queries with performance metrics | `id`, `limit`, `slow` (boolean), `before`, `since`, `until` |
 | **Logs** | ✅ | Records application logs with filtering | `id`, `limit`, `level`, `message`, `before`, `since`, `until` |
 | **HTTP Client** | ✅ | Monitors outgoing HTTP requests | `id`, `limit`, `method`, `status`, `url`, `before`, `since`, `until` |
+| **Requests** | ✅ | Records incoming HTTP requests | `id`, `limit`, `method`, `status`, `path`, `before`, `mode` |
+| **Exceptions** | ✅ | Tracks application errors with stack traces | `id`, `request_id`, `limit`, `mode` |
+| **Queries** | ✅ | Monitors database queries with performance metrics | `id`, `limit`, `slow` (boolean), `before`, `mode` |
+| **Logs** | ✅ | Records application logs with filtering | `id`, `limit`, `level`, `message`, `before`, `mode` |
+| **HTTP Client** | ✅ | Monitors outgoing HTTP requests | `id`, `limit`, `method`, `status`, `url`, `before`, `mode` |
 | **Mail** | ✅ | Monitors email operations | `id`, `limit`, `to`, `subject`, `before` |
 | **Notifications** | ✅ | Records notification dispatches | `id`, `limit`, `channel`, `status`, `before` |
 | **Jobs** | ✅ | Tracks queued job executions | `id`, `limit`, `status`, `queue`, `before` |
