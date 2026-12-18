@@ -27,6 +27,9 @@ class QueriesTool extends Tool
     use SummarySupport;
     use UserTagSupport;
 
+    /** A SQL shape running this many times in one request is worth reporting as a likely N+1. */
+    protected const REPEATED_QUERY_THRESHOLD = 5;
+
     protected string $name = 'queries';
     protected string $title = 'Telescope Database Queries';
     protected string $description = 'Lists and analyzes database queries recorded by Telescope.';
@@ -38,6 +41,7 @@ class QueriesTool extends Tool
             if ($id = $request->get('id')) {
                 return $this->refuseTimeRangeWith($request, 'id')
                     ?? $this->refuseUserTagWith($request, 'id')
+                    ?? $this->refuseRepeatedWithoutLookup($request)
                     ?? $this->getQueryDetails($id, $repository);
             }
 
@@ -57,10 +61,28 @@ class QueriesTool extends Tool
                     ?? $this->listQueriesForRequest($requestId, $request, $repository);
             }
 
-            return $this->listQueries($request, $repository);
+            return $this->refuseRepeatedWithoutLookup($request)
+                ?? $this->listQueries($request, $repository);
         } catch (\Exception $e) {
             return Response::error('Error: ' . $e->getMessage());
         }
+    }
+
+    /**
+     * N+1 detection is scoped to one request, so a global call without
+     * request_id/path has nothing to group and fails loudly.
+     */
+    protected function refuseRepeatedWithoutLookup(Request $request): ?Response
+    {
+        if (! $request->boolean('repeated', false)) {
+            return null;
+        }
+
+        if ($request->get('request_id') === null && $request->get('path') === null) {
+            return Response::error('Error: repeated requires request_id or path, since N+1 patterns are scoped to a single request.');
+        }
+
+        return null;
     }
 
     public function schema(JsonSchema $schema): array
@@ -72,6 +94,7 @@ class QueriesTool extends Tool
             'limit' => $schema->integer()->default(50)->description('Maximum number of queries to return'),
             'mode' => $schema->string()->enum(['full', 'summary'])->default('full')->description('Use summary for counts by SQL shape plus a few recent examples instead of the full table and JSON'),
             'slow' => $schema->boolean()->default(false)->description('Filter only slow queries (>100ms), within up to 1,000 queries at a time (see before)'),
+            'repeated' => $schema->boolean()->default(false)->description('Flag likely N+1 patterns: group the request queries by SQL shape and report shapes that ran 5+ times. Requires request_id or path'),
             'before' => $schema->integer()->description('Only queries recorded before this sequence number, the cursor Telescope\'s dashboard uses to load older entries. A slow search that may have more gives the number to pass here to keep searching. Can\'t be combined with path or request_id'),
             'since' => $schema->string()->description('Only queries recorded at or after this date (anything Carbon can parse, e.g. "2026-02-24 15:00:00" or "-24 hours"). Can\'t be combined with id, path or request_id'),
             'until' => $schema->string()->description('Only queries recorded at or before this date. Can\'t be combined with id, path or request_id'),
@@ -246,6 +269,8 @@ class QueriesTool extends Tool
             ], [ResultSummarizer::class, 'shape']);
         }
 
+        $repeated = $request->boolean('repeated', false) ? $this->repeatedQueries($entries) : [];
+
         // Tabular formatting with request context
         $table = "Queries for Request: {$requestId}\n";
         $table .= "Batch ID: {$batchId}\n";
@@ -269,14 +294,60 @@ class QueriesTool extends Tool
             );
         }
 
-        $combinedText = $table . "\n\n--- JSON Data ---\n" . json_encode([
+        if ($repeated !== []) {
+            $table .= "\nLikely N+1 patterns (same SQL shape 5+ times in this request):\n";
+            foreach ($repeated as $shape => $info) {
+                $location = $info['location'] !== null && $info['location'] !== ':' ? " (first at {$info['location']})" : '';
+                $table .= sprintf(
+                    "- %-60s %d runs, %s ms total%s\n",
+                    ResultSummarizer::short($shape, 60),
+                    $info['count'],
+                    number_format($info['total'], 2),
+                    $location
+                );
+            }
+        }
+
+        $combinedText = $table . "\n\n--- JSON Data ---\n" . json_encode(array_filter([
             'request_id' => $requestId,
             'batch_id' => $batchId,
             'total' => count($queries),
             'queries' => $queries,
-        ], JSON_PRETTY_PRINT);
+            'repeated' => $repeated === [] ? null : $repeated,
+        ], fn($value) => $value !== null), JSON_PRETTY_PRINT);
 
         return Response::text($combinedText);
+    }
+
+    /**
+     * Group one request's queries by SQL shape and keep the shapes that ran
+     * at least REPEATED_QUERY_THRESHOLD times — the classic N+1 signature.
+     *
+     * @param  array<int, object>  $entries
+     * @return array<string, array{count: int, total: float|int, location: string|null}>
+     */
+    protected function repeatedQueries(array $entries, int $threshold = self::REPEATED_QUERY_THRESHOLD): array
+    {
+        $groups = [];
+
+        foreach ($entries as $entry) {
+            $content = is_array($entry->content) ? $entry->content : [];
+            $shape = ResultSummarizer::shape($content['sql'] ?? '');
+            $file = $content['file'] ?? null;
+            $line = $content['line'] ?? null;
+
+            if (! isset($groups[$shape])) {
+                $groups[$shape] = ['count' => 0, 'total' => 0, 'location' => null];
+            }
+
+            $groups[$shape]['count']++;
+            $groups[$shape]['total'] += $content['duration'] ?? $content['time'] ?? 0;
+            $groups[$shape]['location'] ??= $file === null ? null : ($file . ($line !== null ? ':' . $line : ''));
+        }
+
+        arsort($groups);
+
+        return array_filter($groups, fn(array $info) => $info['count'] >= $threshold);
     }
 
     protected function getQueryDetails(string $id, EntriesRepository $repository): Response

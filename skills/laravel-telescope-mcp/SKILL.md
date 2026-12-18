@@ -77,10 +77,11 @@ Only proceed with tool-driven analysis after installation/configuration is compl
 - `logs`: `request_id`, `level`, `message`, `before`, `since`, `until`.
 - `mode` (string, `full` by default; `summary` opt-in): on `requests`, `exceptions`, `queries`, `logs` and `http-client`, get counts by class/level/status/SQL shape plus three recent examples instead of the full rows. Use it first when a result set may be large, then drop it for the entries that matter.
 - `user` (string): narrow `requests`, `exceptions`, `queries`, `logs` and `http-client` to entries made while the default guard had a user — Telescope records an `Auth:{id}` tag on every such entry. The value is whatever `getAuthIdentifier()` returns: number, UUID or ULID (numeric ids normalise leading zeros; other formats — an email as the identifier, or values longer than 64 characters — are refused). Combinable with other list filters; not valid with `id`, `request_id` or `path`. Note the coverage: background work and requests where the user is resolved on a non-default guard (e.g. Sanctum) may lack the tag and stay out of the results; a narrowed result names the tag it used, and an empty one says so too.
+- `repeated` (boolean, opt-in, `queries` only): group the request's queries by SQL shape and flag shapes that ran 5+ times (likely N+1), with total time and the first originating `file:line`. Requires `request_id` or `path`.
 
 ### Request and performance analysis
 - `requests`: `method`, `status`, `path`, `include_related`, `include_queries`, `before`, `mode`, `user`.
-- `queries`: `request_id`, `path`, `slow`, `before`, `mode`, `user`.
+- `queries`: `request_id`, `path`, `slow`, `before`, `mode`, `user`, `repeated`.
 - `views`: `request_id`.
 - `http-client`: `method`, `status`, `url`, `before`, `mode`, `user`.
 

@@ -95,6 +95,7 @@ Lists and analyzes database queries recorded by Telescope.
 | `until` | string | — | Only queries recorded at or before this date (Carbon-parsable). Can't be combined with `id`, `path` or `request_id` |
 | `mode` | string | full | `summary` returns counts by SQL shape plus three recent examples instead of the full table and JSON |
 | `user` | string | — | Only queries recorded under this authenticated user ID (number, UUID or ULID; uses the `Auth:{id}` tag). Can't be combined with `id`, `path` or `request_id` |
+| `repeated` | boolean | false | Group the request's queries by SQL shape and report shapes that ran 5+ times (likely N+1) with total time and the first `file:line`. Requires `request_id` or `path` |
 
 **Priority:** `path` > `request_id` > generic list.
 
