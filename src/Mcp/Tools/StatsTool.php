@@ -65,7 +65,10 @@ class StatsTool extends Tool
         $query = DB::connection($connection)->table('telescope_entries')
             ->selectRaw("{$bucketExpression} as bucket, type, COUNT(*) as total")
             ->where('created_at', '>=', $since->format('Y-m-d H:i:s'))
-            ->where('created_at', '<=', $until->format('Y-m-d H:i:s'));
+            ->where('created_at', '<=', $until->format('Y-m-d H:i:s'))
+            // Same filter the repository applies to listings without a
+            // tag/batch (EntryModel::filter), so the counts match a drill-down.
+            ->where('should_display_on_index', true);
 
         if ($type !== null && $type !== '') {
             $query->where('type', $type);
