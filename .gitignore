@@ -6,3 +6,6 @@ composer.lock
 .php-cs-fixer.dist.php
 .php-cs-fixer.cache
 /opencode.json
+/TODO.md
+/analise-edge-cases-skills.md
+/guia-boost-skills-telescope-mcp.md
