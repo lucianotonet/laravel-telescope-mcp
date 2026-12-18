@@ -1,0 +1,143 @@
+<?php
+
+namespace LucianoTonet\TelescopeMcp\Mcp\Tools;
+
+use Illuminate\Contracts\JsonSchema\JsonSchema;
+use Illuminate\Support\Facades\DB;
+use Laravel\Mcp\Request;
+use Laravel\Mcp\Response;
+use Laravel\Mcp\Server\Tool;
+use LucianoTonet\TelescopeMcp\Mcp\Tools\Traits\BatchQuerySupport;
+use LucianoTonet\TelescopeMcp\Mcp\Tools\Traits\TimeRangeSupport;
+use LucianoTonet\TelescopeMcp\Support\DateFormatter;
+
+/**
+ * Tool that aggregates Telescope entries into hourly or daily counts.
+ *
+ * An SQL GROUP BY over the indexed created_at column — the trend analysis the
+ * Telescope dashboard does not offer. Counts are exact, not memory-sampled.
+ */
+class StatsTool extends Tool
+{
+    use BatchQuerySupport;
+    use TimeRangeSupport;
+
+    protected string $name = 'stats';
+    protected string $title = 'Telescope Stats';
+    protected string $description = 'Aggregates Telescope entries into hourly or daily counts per entry type, for trend analysis.';
+
+    public function handle(Request $request, $repository = null): Response
+    {
+        try {
+            [$since, $until] = $this->timeRange($request);
+
+            $until ??= now();
+            $since ??= $until->copy()->subDay();
+
+            $groupBy = (string) $request->string('group_by', 'hour');
+            if (! in_array($groupBy, ['hour', 'day'], true)) {
+                return Response::error("Error: group_by must be 'hour' or 'day'.");
+            }
+
+            $type = $request->get('type');
+
+            return $this->render($request, $since, $until, $groupBy, $type);
+        } catch (\Exception $e) {
+            return Response::error('Error: ' . $e->getMessage());
+        }
+    }
+
+    public function schema(JsonSchema $schema): array
+    {
+        return [
+            'group_by' => $schema->string()->enum(['hour', 'day'])->default('hour')->description('Bucket size for the counts'),
+            'type' => $schema->string()->description('Count only this entry type (e.g. exception, request, query). Omit for all types'),
+            'since' => $schema->string()->description('Start of the window (anything Carbon can parse, e.g. "2026-02-24 15:00:00" or "-24 hours"). Defaults to 24 hours ago'),
+            'until' => $schema->string()->description('End of the window. Defaults to now'),
+        ];
+    }
+
+    protected function render(Request $request, $since, $until, string $groupBy, ?string $type): Response
+    {
+        $connection = $this->getTelescopeConnection();
+        $bucketExpression = $this->bucketExpression($connection, $groupBy);
+
+        $query = DB::connection($connection)->table('telescope_entries')
+            ->selectRaw("{$bucketExpression} as bucket, type, COUNT(*) as total")
+            ->where('created_at', '>=', $since->format('Y-m-d H:i:s'))
+            ->where('created_at', '<=', $until->format('Y-m-d H:i:s'));
+
+        if ($type !== null && $type !== '') {
+            $query->where('type', $type);
+        }
+
+        $rows = $query->groupByRaw("{$bucketExpression}, type")
+            ->orderByRaw("{$bucketExpression} desc")
+            ->get();
+
+        $buckets = [];
+        foreach ($rows as $row) {
+            $bucket = $row->bucket;
+            $buckets[$bucket] ??= ['bucket' => $bucket, 'total' => 0, 'types' => (object) []];
+            $buckets[$bucket]['total'] += (int) $row->total;
+            $buckets[$bucket]['types']->{$row->type} = (int) $row->total;
+        }
+
+        $buckets = array_values($buckets);
+        $label = $groupBy === 'day' ? 'daily' : 'hourly';
+        $scope = $type !== null && $type !== '' ? "type: {$type}" : 'all types';
+
+        $output = "Telescope Entry Counts ({$label}, {$scope}):\n\n";
+        $output .= 'Window: ' . DateFormatter::format($since) . ' → ' . DateFormatter::format($until) . "\n";
+        $output .= "Exact SQL aggregation over the entries table.\n\n";
+
+        if ($buckets === []) {
+            $output .= "No entries found in the window.\n";
+        } else {
+            $output .= sprintf("%-20s %-8s %s\n", 'Bucket', 'Entries', 'Detail');
+            $output .= str_repeat('-', 80) . "\n";
+
+            foreach ($buckets as $bucket) {
+                $detail = collect((array) $bucket['types'])
+                    ->map(fn(int $count, string $type) => "{$type} {$count}")
+                    ->implode(', ');
+                $output .= sprintf("%-20s %-8d %s\n", $bucket['bucket'], $bucket['total'], $detail);
+            }
+        }
+
+        $json = [
+            'window' => [
+                'since' => DateFormatter::format($since),
+                'until' => DateFormatter::format($until),
+            ],
+            'group_by' => $groupBy,
+            'type' => $type !== null && $type !== '' ? $type : null,
+            'buckets' => array_map(function (array $bucket) {
+                return [
+                    'bucket' => $bucket['bucket'],
+                    'total' => $bucket['total'],
+                    'types' => (object) $bucket['types'],
+                ];
+            }, $buckets),
+        ];
+
+        return Response::text($output . "\n\n--- JSON Data ---\n" . json_encode($json, JSON_PRETTY_PRINT));
+    }
+
+    /**
+     * Bucketing truncates the stored created_at string. The expression is
+     * driver-specific because the column is TEXT in SQLite and MySQL but a
+     * timestamp in Postgres/SQL Server.
+     */
+    protected function bucketExpression(string $connection, string $groupBy): string
+    {
+        $length = $groupBy === 'day' ? 10 : 13;
+        $driver = DB::connection($connection)->getDriverName();
+
+        return match ($driver) {
+            'pgsql' => "SUBSTRING(CAST(created_at AS TEXT), 1, {$length})",
+            'sqlsrv' => "SUBSTRING(CAST(created_at AS VARCHAR(32)), 1, {$length})",
+            default => "SUBSTR(created_at, 1, {$length})",
+        };
+    }
+}

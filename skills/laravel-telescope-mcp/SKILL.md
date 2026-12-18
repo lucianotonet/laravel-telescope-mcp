@@ -37,7 +37,7 @@ php artisan telescope-mcp:install
 
 Only proceed with tool-driven analysis after installation/configuration is complete.
 
-## Actual toolset (19 tools)
+## Actual toolset (20 tools)
 - `requests`
 - `logs`
 - `exceptions`
@@ -57,6 +57,7 @@ Only proceed with tool-driven analysis after installation/configuration is compl
 - `schedule`
 - `views`
 - `prune`
+- `stats`
 
 ## Parameter guide
 
@@ -106,6 +107,9 @@ Only proceed with tool-driven analysis after installation/configuration is compl
 
 ### Data retention
 - `prune`: `hours` (default 24) to delete entries older than the window.
+
+## Trend analysis
+- `stats`: `group_by` (`hour`/`day`), `type` (optional entry type) and `since`/`until` (default last 24h). Exact SQL aggregation over the entries table — use for "exceptions per hour" style questions the other tools cannot answer.
 
 ## Recommended workflows
 
