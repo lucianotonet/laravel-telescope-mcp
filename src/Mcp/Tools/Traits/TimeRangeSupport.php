@@ -102,7 +102,8 @@ trait TimeRangeSupport
         ?callable $filter,
         ?Carbon $since,
         ?Carbon $until,
-        int $window = 100
+        int $window = 100,
+        ?string $tag = null
     ): array {
         $matches = [];
         $read = 0;
@@ -115,6 +116,9 @@ trait TimeRangeSupport
             $options = (new EntryQueryOptions())->limit($window);
             if ($before !== null) {
                 $options->beforeSequence($before);
+            }
+            if ($tag !== null) {
+                $options->tag($tag);
             }
 
             $results = $repository->get($type, $options);

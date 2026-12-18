@@ -2,6 +2,11 @@
 
 All notable changes to `laravel-telescope-mcp` will be documented in this file.
 
+## [Unreleased]
+
+### Added
+- `user` filter on the `requests`, `exceptions`, `queries`, `logs` and `http-client` list calls: narrows the read through Telescope's own `Auth:{id}` tag (recorded automatically on every entry made by an authenticated user, indexed on `telescope_entries_tags`), e.g. `requests --user 7 --since '-1 hour'`. Entries without the tag are simply excluded. Rejected on `id`, `request_id` and `path` lookups, which do not page the global entry stream. (#43)
+
 ## [1.5.0] - 2026-12-18
 
 ### Added

@@ -11,6 +11,7 @@ use Laravel\Telescope\EntryType;
 use LucianoTonet\TelescopeMcp\Mcp\Tools\Traits\PagingSupport;
 use LucianoTonet\TelescopeMcp\Mcp\Tools\Traits\TimeRangeSupport;
 use LucianoTonet\TelescopeMcp\Mcp\Tools\Traits\SummarySupport;
+use LucianoTonet\TelescopeMcp\Mcp\Tools\Traits\UserTagSupport;
 use LucianoTonet\TelescopeMcp\Support\DateFormatter;
 
 /**
@@ -21,6 +22,7 @@ class HttpClientTool extends Tool
     use PagingSupport;
     use TimeRangeSupport;
     use SummarySupport;
+    use UserTagSupport;
 
     protected string $name = 'http-client';
     protected string $title = 'Telescope HTTP Client';
@@ -31,6 +33,7 @@ class HttpClientTool extends Tool
         try {
             if ($id = $request->get('id')) {
                 return $this->refuseTimeRangeWith($request, 'id')
+                    ?? $this->refuseUserTagWith($request, 'id')
                     ?? $this->getRequestDetails($id, $repository);
             }
             return $this->listRequests($request, $repository);
@@ -51,6 +54,7 @@ class HttpClientTool extends Tool
             'before' => $schema->integer()->description('Only requests recorded before this sequence number, the cursor Telescope\'s dashboard uses to load older entries. A filtered search that reads 100 requests gives the number to pass here to keep searching'),
             'since' => $schema->string()->description('Only client requests recorded at or after this date (anything Carbon can parse, e.g. "2026-02-24 15:00:00" or "-24 hours"). Can\'t be combined with id'),
             'until' => $schema->string()->description('Only client requests recorded at or before this date. Can\'t be combined with id'),
+            'user' => $schema->integer()->description('Only client requests made under this authenticated user ID (Telescope records an Auth:{id} tag on every entry). Can\'t be combined with id'),
         ];
     }
 
@@ -85,10 +89,11 @@ class HttpClientTool extends Tool
 
         [$since, $until] = $this->timeRange($request);
         $bounded = $since !== null || $until !== null;
+        $userTag = $this->userTag($request);
 
         $read = $bounded
-            ? $this->readEntriesInTimeRange($repository, EntryType::CLIENT_REQUEST, $request, $limit, $filter, $since, $until)
-            : $this->readEntries($repository, EntryType::CLIENT_REQUEST, $request, $limit, $filter);
+            ? $this->readEntriesInTimeRange($repository, EntryType::CLIENT_REQUEST, $request, $limit, $filter, $since, $until, 100, $userTag)
+            : $this->readEntries($repository, EntryType::CLIENT_REQUEST, $request, $limit, $filter, 100, $userTag);
         if ($read['empty']) {
             return Response::text("No HTTP client requests found.");
         }

@@ -12,6 +12,7 @@ use LucianoTonet\TelescopeMcp\Mcp\Tools\Traits\BatchQuerySupport;
 use LucianoTonet\TelescopeMcp\Mcp\Tools\Traits\PagingSupport;
 use LucianoTonet\TelescopeMcp\Mcp\Tools\Traits\TimeRangeSupport;
 use LucianoTonet\TelescopeMcp\Mcp\Tools\Traits\SummarySupport;
+use LucianoTonet\TelescopeMcp\Mcp\Tools\Traits\UserTagSupport;
 use LucianoTonet\TelescopeMcp\Support\DateFormatter;
 
 /**
@@ -23,6 +24,7 @@ class RequestsTool extends Tool
     use PagingSupport;
     use TimeRangeSupport;
     use SummarySupport;
+    use UserTagSupport;
 
     protected string $name = 'requests';
     protected string $title = 'Telescope Requests';
@@ -33,6 +35,9 @@ class RequestsTool extends Tool
         try {
             if ($id = $request->get('id')) {
                 if ($refused = $this->refuseTimeRangeWith($request, 'id')) {
+                    return $refused;
+                }
+                if ($refused = $this->refuseUserTagWith($request, 'id')) {
                     return $refused;
                 }
 
@@ -58,6 +63,7 @@ class RequestsTool extends Tool
             'before' => $schema->integer()->description('Only requests recorded before this sequence number, the cursor Telescope\'s dashboard uses to load older entries. A filtered search that reads 100 requests gives the number to pass here to keep searching'),
             'since' => $schema->string()->description('Only requests recorded at or after this date (anything Carbon can parse, e.g. "2026-02-24 15:00:00" or "-24 hours"). Can\'t be combined with id'),
             'until' => $schema->string()->description('Only requests recorded at or before this date. Can\'t be combined with id'),
+            'user' => $schema->integer()->description('Only requests made by this authenticated user ID (Telescope records an Auth:{id} tag on every entry). Can\'t be combined with id'),
             'include_related' => $schema->boolean()->default(true)->description('Include summary of related entries'),
             'include_queries' => $schema->boolean()->default(false)->description('Include detailed queries associated with this request'),
         ];
@@ -96,10 +102,11 @@ class RequestsTool extends Tool
 
         [$since, $until] = $this->timeRange($request);
         $bounded = $since !== null || $until !== null;
+        $userTag = $this->userTag($request);
 
         $read = $bounded
-            ? $this->readEntriesInTimeRange($repository, EntryType::REQUEST, $request, $limit, $filter, $since, $until)
-            : $this->readEntries($repository, EntryType::REQUEST, $request, $limit, $filter);
+            ? $this->readEntriesInTimeRange($repository, EntryType::REQUEST, $request, $limit, $filter, $since, $until, 100, $userTag)
+            : $this->readEntries($repository, EntryType::REQUEST, $request, $limit, $filter, 100, $userTag);
         if ($read['empty']) {
             return Response::text("No requests found.");
         }

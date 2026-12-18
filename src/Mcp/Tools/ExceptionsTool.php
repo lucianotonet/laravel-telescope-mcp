@@ -12,6 +12,7 @@ use Laravel\Telescope\Storage\EntryQueryOptions;
 use LucianoTonet\TelescopeMcp\Mcp\Tools\Traits\BatchQuerySupport;
 use LucianoTonet\TelescopeMcp\Mcp\Tools\Traits\TimeRangeSupport;
 use LucianoTonet\TelescopeMcp\Mcp\Tools\Traits\SummarySupport;
+use LucianoTonet\TelescopeMcp\Mcp\Tools\Traits\UserTagSupport;
 use LucianoTonet\TelescopeMcp\Support\DateFormatter;
 
 /**
@@ -22,6 +23,7 @@ class ExceptionsTool extends Tool
     use BatchQuerySupport;
     use TimeRangeSupport;
     use SummarySupport;
+    use UserTagSupport;
 
     protected string $name = 'exceptions';
     protected string $title = 'Telescope Exceptions';
@@ -32,11 +34,13 @@ class ExceptionsTool extends Tool
         try {
             if ($id = $request->get('id')) {
                 return $this->refuseTimeRangeWith($request, 'id')
+                    ?? $this->refuseUserTagWith($request, 'id')
                     ?? $this->getExceptionDetails($id, $repository);
             }
 
             if ($requestId = $request->get('request_id')) {
                 return $this->refuseTimeRangeWith($request, 'request_id')
+                    ?? $this->refuseUserTagWith($request, 'request_id')
                     ?? $this->listExceptionsForRequest($requestId, $request, $repository);
             }
 
@@ -56,6 +60,7 @@ class ExceptionsTool extends Tool
             'since' => $schema->string()->description('Only exceptions recorded at or after this date (anything Carbon can parse, e.g. "2026-02-24 15:00:00" or "-24 hours"). Can\'t be combined with id or request_id'),
             'until' => $schema->string()->description('Only exceptions recorded at or before this date. Can\'t be combined with id or request_id'),
             'mode' => $schema->string()->enum(['full', 'summary'])->default('full')->description('Use summary for counts by exception class plus a few recent examples instead of the full table and JSON'),
+            'user' => $schema->integer()->description('Only exceptions recorded under this authenticated user ID (Telescope records an Auth:{id} tag on every entry). Can\'t be combined with id or request_id'),
         ];
     }
 
@@ -65,14 +70,18 @@ class ExceptionsTool extends Tool
 
         [$since, $until] = $this->timeRange($request);
         $bounded = $since !== null || $until !== null || $request->get('before') !== null;
+        $userTag = $this->userTag($request);
 
         if ($bounded) {
-            $read = $this->readEntriesInTimeRange($repository, EntryType::EXCEPTION, $request, $limit, null, $since, $until);
+            $read = $this->readEntriesInTimeRange($repository, EntryType::EXCEPTION, $request, $limit, null, $since, $until, 100, $userTag);
             $entries = array_slice($read['matches'], 0, $limit);
         } else {
             $read = null;
             $options = new EntryQueryOptions();
             $options->limit($limit);
+            if ($userTag !== null) {
+                $options->tag($userTag);
+            }
             $entries = $repository->get(EntryType::EXCEPTION, $options);
         }
 

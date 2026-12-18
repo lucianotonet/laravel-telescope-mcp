@@ -76,16 +76,17 @@ Only proceed with tool-driven analysis after installation/configuration is compl
 - `exceptions`: `request_id`, `since`, `until`.
 - `logs`: `request_id`, `level`, `message`, `before`, `since`, `until`.
 - `mode` (string, `full` by default; `summary` opt-in): on `requests`, `exceptions`, `queries`, `logs` and `http-client`, get counts by class/level/status/SQL shape plus three recent examples instead of the full rows. Use it first when a result set may be large, then drop it for the entries that matter.
+- `user` (integer): narrow `requests`, `exceptions`, `queries`, `logs` and `http-client` to entries made by an authenticated user (Telescope records an `Auth:{id}` tag on every entry). Combinable with other list filters; not valid with `id`, `request_id` or `path`.
 
 ### Request and performance analysis
-- `requests`: `method`, `status`, `path`, `include_related`, `include_queries`, `before`, `mode`.
-- `queries`: `request_id`, `path`, `slow`, `before`, `mode`.
+- `requests`: `method`, `status`, `path`, `include_related`, `include_queries`, `before`, `mode`, `user`.
+- `queries`: `request_id`, `path`, `slow`, `before`, `mode`, `user`.
 - `views`: `request_id`.
-- `http-client`: `method`, `status`, `url`, `before`, `mode`.
+- `http-client`: `method`, `status`, `url`, `before`, `mode`, `user`.
 
 ### Errors and diagnostics
-- `exceptions`: `request_id`, `mode`.
-- `logs`: `request_id`, `level`, `message`, `before`, `mode`.
+- `exceptions`: `request_id`, `mode`, `user`.
+- `logs`: `request_id`, `level`, `message`, `before`, `mode`, `user`.
 
 ### Queue and background processing
 - `jobs`: `status`, `queue`, `before`.
