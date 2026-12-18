@@ -260,18 +260,19 @@ class QueriesTool extends Tool
 
         $repeated = [];
         $repeatedAnalysis = null;
+        $analyzedEntries = null;
 
         if ($request->boolean('repeated', false)) {
             // One read serves both the display table (first `$limit` rows) and
             // the N+1 analysis (the whole batch, up to the cap) — the display
             // ordering is unchanged, both run ascending by sequence.
-            $analyzed = $this->getEntriesByBatchId($batchId, 'query', self::MAX_ANALYSIS_QUERIES);
-            $entries = array_slice($analyzed, 0, $limit);
-            $repeated = $this->repeatedQueries($analyzed);
+            $analyzedEntries = $this->getEntriesByBatchId($batchId, 'query', self::MAX_ANALYSIS_QUERIES);
+            $entries = array_slice($analyzedEntries, 0, max(0, $limit));
+            $repeated = $this->repeatedQueries($analyzedEntries);
 
             // Only when the read hit the cap is the exact total unknown;
             // otherwise the count of what was read is the total.
-            $analyzedCount = count($analyzed);
+            $analyzedCount = count($analyzedEntries);
             $repeatedAnalysis = [
                 'analyzed' => $analyzedCount,
                 'total' => $analyzedCount === self::MAX_ANALYSIS_QUERIES
@@ -283,7 +284,9 @@ class QueriesTool extends Tool
             $entries = $this->getEntriesByBatchId($batchId, 'query', $limit);
         }
 
-        if (empty($entries)) {
+        // The display slice alone doesn't decide emptiness when repeated is on:
+        // a `limit` of zero shows an empty table but must keep the analysis.
+        if (empty($entries) && ($repeatedAnalysis === null || $analyzedEntries === [])) {
             return Response::text("No queries found for request: {$requestId}");
         }
 
@@ -390,6 +393,10 @@ class QueriesTool extends Tool
      * request are a bulk write, not an N+1. CTE-wrapped statements
      * (`WITH ... SELECT`) and parenthesized unions are skipped conservatively —
      * in Postgres a CTE can wrap DML, so `select|show` stays the safe filter.
+     * Leading SQL comments (block comments and `--` line comments) are
+     * skipped before the keyword check — QueryWatcher preserves them — while
+     * the original SQL is still reported and the recorded `hash` still drives
+     * grouping.
      *
      * @param  array<int, object>  $entries
      * @return array<string, array{count: int, total: float, sql: string, location: string|null}>
@@ -402,7 +409,7 @@ class QueriesTool extends Tool
             $content = is_array($entry->content) ? $entry->content : [];
             $sql = (string) ($content['sql'] ?? '');
 
-            if (! preg_match('/^\s*(select|show)\b/i', $sql)) {
+            if (! $this->isReadStatement($sql)) {
                 continue;
             }
 
@@ -428,6 +435,59 @@ class QueriesTool extends Tool
         });
 
         return array_filter($groups, fn(array $info) => $info['count'] >= $threshold);
+    }
+
+    /**
+     * Whether the stored SQL runs a read statement, skipping any leading
+     * whitespace and SQL comments. Comments stay verbatim in the stored SQL
+     * and in `hash`, so only the keyword check needs to look past them.
+     */
+    protected function isReadStatement(string $sql): bool
+    {
+        $length = strlen($sql);
+        $position = 0;
+
+        while ($position < $length) {
+            $position += strspn($sql, " \t\n\r\f\v", $position);
+
+            if (substr($sql, $position, 2) === '/*') {
+                // Support nested block comments (PostgreSQL); an unterminated
+                // comment leaves no statement to classify.
+                $depth = 1;
+                $position += 2;
+
+                while ($position < $length && $depth > 0) {
+                    if (substr($sql, $position, 2) === '/*') {
+                        $depth++;
+                        $position += 2;
+                    } elseif (substr($sql, $position, 2) === '*/') {
+                        $depth--;
+                        $position += 2;
+                    } else {
+                        $position++;
+                    }
+                }
+
+                if ($depth > 0) {
+                    return false;
+                }
+
+                continue;
+            }
+
+            if (substr($sql, $position, 2) === '--' || $sql[$position] === '#') {
+                $newline = strpos($sql, "\n", $position);
+                if ($newline === false) {
+                    return false;
+                }
+                $position = $newline + 1;
+                continue;
+            }
+
+            break;
+        }
+
+        return (bool) preg_match('/\A(select|show)\b/i', substr($sql, $position));
     }
 
     protected function getQueryDetails(string $id, EntriesRepository $repository): Response

@@ -148,6 +148,112 @@ test('an empty hash value does not collapse unrelated queries into one bucket', 
     expect($text)->not->toContain('Likely N+1 patterns');
 });
 
+test('repeated keeps the analysis when the display limit is zero', function () {
+    $hash = md5('select * from users where id = ?');
+    $rows = collect();
+    foreach (range(1, 6) as $i) {
+        $rows->push(n1DbRow("q-{$i}", "select * from users where id = {$i}", $hash, '1.00', '/app/User.php', 10));
+    }
+
+    mockN1Database(6, $rows);
+
+    $response = (new QueriesTool())->handle(
+        new Request(['request_id' => 'req-n1', 'repeated' => true, 'limit' => 0]),
+        Mockery::mock(EntriesRepository::class)
+    );
+    $text = $response->content()->toArray()['text'] ?? '';
+
+    // The display slice is empty, but the analysis read the whole batch —
+    // returning "No queries found" here would discard it.
+    expect($text)->not->toContain('No queries found')
+        ->toContain('Total: 0 queries')
+        ->toContain('Likely N+1 patterns')
+        ->toContain('6 runs, 6.00 ms total')
+        ->toContain('N+1 analysis covered all 6 queries in this request.')
+        ->toContain('"queries": []')
+        ->not->toContain('q-1');
+});
+
+test('repeated with limit zero still reports when the request has no queries', function () {
+    mockN1Database(0, collect());
+
+    $response = (new QueriesTool())->handle(
+        new Request(['request_id' => 'req-n1', 'repeated' => true, 'limit' => 0]),
+        Mockery::mock(EntriesRepository::class)
+    );
+
+    expect($response->content()->toArray()['text'] ?? '')->toContain('No queries found for request: req-n1');
+});
+
+test('leading SQL comments do not hide read statements from N+1 detection', function () {
+    $hash = md5('select * from users where id = ?');
+    $rows = collect();
+    foreach (range(1, 6) as $i) {
+        $prefix = match ($i % 3) {
+            0 => '/* trace */ ',
+            1 => "-- trace\n",
+            default => "/* outer /* inner */ still outer */\n",
+        };
+        $rows->push(n1DbRow("q-{$i}", $prefix . "select * from users where id = {$i}", $hash, '1.00', '/app/User.php', 10));
+    }
+
+    mockN1Database(6, $rows);
+
+    $response = (new QueriesTool())->handle(
+        new Request(['request_id' => 'req-n1', 'repeated' => true]),
+        Mockery::mock(EntriesRepository::class)
+    );
+    $text = $response->content()->toArray()['text'] ?? '';
+
+    expect($text)->toContain('Likely N+1 patterns')
+        ->toContain('6 runs, 6.00 ms total')
+        // Original SQL with its comment is kept verbatim, not normalized.
+        ->toContain('/* trace */ select * from users where id = 3');
+});
+
+test('comments before a write statement do not make it look like a read', function () {
+    $rows = collect();
+    foreach (range(1, 6) as $i) {
+        $rows->push(n1DbRow(
+            "q-{$i}",
+            "/* select */\ninsert into audit_logs (user_id) values ({$i})",
+            md5('insert into audit_logs (user_id) values (?)'),
+            '1.00',
+            '/app/Audit.php',
+            5
+        ));
+    }
+
+    mockN1Database(6, $rows);
+
+    $response = (new QueriesTool())->handle(
+        new Request(['request_id' => 'req-n1', 'repeated' => true]),
+        Mockery::mock(EntriesRepository::class)
+    );
+    $text = $response->content()->toArray()['text'] ?? '';
+
+    expect($text)->not->toContain('Likely N+1 patterns')
+        ->not->toContain('"repeated"');
+});
+
+test('an unterminated SQL comment is not treated as a read statement', function () {
+    $rows = collect();
+    foreach (range(1, 6) as $i) {
+        $rows->push(n1DbRow("q-{$i}", "/* unterminated select * from users where id = {$i}", md5('x'), '1.00', '/app/X.php', 1));
+    }
+
+    mockN1Database(6, $rows);
+
+    $response = (new QueriesTool())->handle(
+        new Request(['request_id' => 'req-n1', 'repeated' => true]),
+        Mockery::mock(EntriesRepository::class)
+    );
+    $text = $response->content()->toArray()['text'] ?? '';
+
+    expect($text)->not->toContain('Likely N+1 patterns')
+        ->not->toContain('"repeated"');
+});
+
 test('repeated is refused on a global listing without request_id or path', function () {
     $repository = Mockery::mock(EntriesRepository::class);
     $repository->shouldNotReceive('get');
