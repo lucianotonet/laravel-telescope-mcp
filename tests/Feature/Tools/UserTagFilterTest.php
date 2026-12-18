@@ -188,6 +188,24 @@ test('user ids other than plain numbers work — UUIDs and ULIDs are valid auth 
     expect($text)->toContain('/uuid-user');
 });
 
+test('numeric user ids with leading zeros normalise to the canonical tag', function () {
+    $entries = collect([
+        userTagEntry('req-1', 1, 'request', ['method' => 'GET', 'uri' => '/james-bond', 'response_status' => 200]),
+    ]);
+
+    $repository = Mockery::mock(EntriesRepository::class);
+    $repository->shouldReceive('get')
+        ->with(EntryType::REQUEST, Mockery::on(function (EntryQueryOptions $options) {
+            return $options->tag === 'Auth:7';
+        }))
+        ->once()
+        ->andReturn($entries);
+
+    $text = (new RequestsTool())->handle(new Request(['user' => '007']), $repository)->content()->toArray()['text'] ?? '';
+
+    expect($text)->toContain('/james-bond');
+});
+
 test('an empty result with a user filter explains which tag was searched', function () {
     $repository = Mockery::mock(EntriesRepository::class);
     $repository->shouldReceive('get')->andReturn(collect([]));

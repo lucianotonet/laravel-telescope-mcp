@@ -33,7 +33,16 @@ trait UserTagSupport
             throw new \InvalidArgumentException('user must be the authenticated user ID (a number, UUID or ULID), e.g. user: 7.');
         }
 
-        return 'Auth:' . $user;
+        $id = (string) $user;
+
+        // Telescope stores the tag as `Auth:` . getAuthIdentifier(); a numeric
+        // string like "007" must normalise to the canonical "7", while UUIDs
+        // and ULIDs may legitimately start with zeros and go as-is.
+        if (ctype_digit($id)) {
+            $id = ltrim($id, '0') === '' ? '0' : ltrim($id, '0');
+        }
+
+        return 'Auth:' . $id;
     }
 
     /** Whether the request carries a `user` the caller intends to use. */

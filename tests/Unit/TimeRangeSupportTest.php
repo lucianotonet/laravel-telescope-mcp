@@ -17,9 +17,9 @@ class TimeRangeSupportHarness
         return $this->timeRange($request);
     }
 
-    public function read(EntriesRepository $repository, string $type, Request $request, int $limit, ?callable $filter, ?\Carbon\Carbon $since, ?\Carbon\Carbon $until, int $window = 100): array
+    public function read(EntriesRepository $repository, string $type, Request $request, int $limit, ?callable $filter, ?\Carbon\Carbon $since, ?\Carbon\Carbon $until, int $window = 100, ?string $tag = null): array
     {
-        return $this->readEntriesInTimeRange($repository, $type, $request, $limit, $filter, $since, $until, $window);
+        return $this->readEntriesInTimeRange($repository, $type, $request, $limit, $filter, $since, $until, $window, $tag);
     }
 
     public function note(array $read, int $limit, string $noun): string
@@ -145,6 +145,41 @@ test('a bounded read continues past one older entry, which sequence order does n
     );
 
     expect(array_column($read['matches'], 'id'))->toBe(['in-window', 'in-window-2']);
+    expect($read['exhausted'])->toBeTrue();
+});
+
+test('a bounded read with a tag filter does not stop at an older tagged page', function () {
+    $now = now();
+    // Descending sequence, but the first tagged page is entirely older than
+    // since (delayed storage can store an older recorded time after a newer
+    // one) — a tag filter must not let that page end the scan.
+    $pageOne = collect([
+        timeRangeEntry('tag-old-2', 4, $now->copy()->subHours(3)),
+        timeRangeEntry('tag-old-1', 3, $now->copy()->subHours(2)),
+    ]);
+    $pageTwo = collect([
+        timeRangeEntry('tag-in-window', 2, $now->copy()->subMinutes(30)),
+    ]);
+
+    $repository = Mockery::mock(EntriesRepository::class);
+    $repository->shouldReceive('get')->andReturnUsing(fn(string $type, EntryQueryOptions $options) => $options->beforeSequence === null
+        ? $pageOne
+        : $pageTwo);
+
+    $harness = new TimeRangeSupportHarness();
+    $read = $harness->read(
+        $repository,
+        EntryType::EXCEPTION,
+        new Request(),
+        50,
+        null,
+        $now->copy()->subHour(),
+        null,
+        2,
+        'Auth:7'
+    );
+
+    expect(array_column($read['matches'], 'id'))->toBe(['tag-in-window']);
     expect($read['exhausted'])->toBeTrue();
 });
 

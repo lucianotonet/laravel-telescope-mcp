@@ -60,7 +60,7 @@ class ExceptionsTool extends Tool
             'since' => $schema->string()->description('Only exceptions recorded at or after this date (anything Carbon can parse, e.g. "2026-02-24 15:00:00" or "-24 hours"). Can\'t be combined with id or request_id'),
             'until' => $schema->string()->description('Only exceptions recorded at or before this date. Can\'t be combined with id or request_id'),
             'mode' => $schema->string()->enum(['full', 'summary'])->default('full')->description('Use summary for counts by exception class plus a few recent examples instead of the full table and JSON'),
-            'user' => $schema->string()->description('Only exceptions recorded under this authenticated user ID (a number, UUID or ULID; Telescope records an Auth:{id} tag on every entry). Can\'t be combined with id or request_id'),
+            'user' => $schema->string()->description('Only exceptions recorded under this authenticated user ID (a number, UUID or ULID; Telescope records an Auth:{id} tag on entries made while the default guard had a user). Can\'t be combined with id or request_id'),
         ];
     }
 
