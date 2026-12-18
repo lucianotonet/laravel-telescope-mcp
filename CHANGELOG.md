@@ -9,6 +9,9 @@ All notable changes to `laravel-telescope-mcp` will be documented in this file.
 - `repeated: true` on the `queries` tool (requires `request_id` or `path`): groups the request's queries by their prepared-statement fingerprint (the `hash` Telescope records — the stored `sql` has bindings already replaced) and reports read statements that ran 5+ times — the classic N+1 signature — with the run count, total time and the first originating `file:line`. The analysis covers every query of the request up to 1,000 (reported when partial), regardless of the `slow` filter or display `limit`. Writes are not flagged: several identical INSERTs in one request are a bulk write, not an N+1. Not available with `mode=summary`. (#42)
 - `stats` tool (20th): exact hourly/daily counts per entry type, computed with one indexed SQL `GROUP BY` over the entries table — the trend analysis the Telescope dashboard does not offer. Parameters: `group_by` (`hour`/`day`, default `hour`), optional `type`, `since`/`until` (default last 24 hours). The bucketing expression adapts to the storage driver (SQLite/MySQL/Postgres/SQL Server). (#44)
 
+### Fixed
+- `since`/`until` with an explicit timezone offset or zone (e.g. `2026-12-18T15:00:00-03:00`) are converted to the application timezone before filtering; previously the wall-clock string was compared directly against Telescope's stored timestamps, selecting a different window. (#44)
+
 ## [1.5.0] - 2026-12-18
 
 ### Added

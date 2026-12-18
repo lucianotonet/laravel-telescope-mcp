@@ -67,7 +67,11 @@ trait TimeRangeSupport
         }
 
         try {
-            return Carbon::parse($value);
+            // Telescope stores `created_at` strings in the app timezone.
+            // Convert an explicit offset/timezone to it so the bound names
+            // the instant the caller asked for, not its local wall-clock
+            // string (which would select a different window).
+            return Carbon::parse($value)->setTimezone(config('app.timezone', 'UTC'));
         } catch (\Throwable $e) {
             throw new \InvalidArgumentException(
                 "Invalid time value '{$value}'. Use a date Carbon can parse, e.g. '2026-02-24 15:30:00' or '-24 hours'."

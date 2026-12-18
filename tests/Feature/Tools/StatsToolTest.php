@@ -15,25 +15,30 @@ beforeEach(function () {
 });
 
 test('stats tool counts entries per hourly bucket with exact SQL', function () {
+    // Fixed times keep the fixture in one bucket regardless of when the test
+    // runs; relative times would split across hours near an hour boundary.
     TelescopeTestHelpers::createTelescopeEntry([
         'type' => 'exception',
-        'created_at' => now()->subMinutes(30)->format('Y-m-d H:i:s'),
+        'created_at' => '2026-12-18 11:40:00',
     ]);
     TelescopeTestHelpers::createTelescopeEntry([
         'type' => 'exception',
-        'created_at' => now()->subMinutes(20)->format('Y-m-d H:i:s'),
+        'created_at' => '2026-12-18 11:50:00',
     ]);
     TelescopeTestHelpers::createTelescopeEntry([
         'type' => 'request',
-        'created_at' => now()->subMinutes(10)->format('Y-m-d H:i:s'),
+        'created_at' => '2026-12-18 11:55:00',
     ]);
-    // Outside the default 24h window
+    // Outside the window
     TelescopeTestHelpers::createTelescopeEntry([
         'type' => 'exception',
-        'created_at' => now()->subDays(3)->format('Y-m-d H:i:s'),
+        'created_at' => '2026-12-15 12:00:00',
     ]);
 
-    $response = (new StatsTool())->handle(new Request(['since' => '-24 hours']));
+    $response = (new StatsTool())->handle(new Request([
+        'since' => '2026-12-18 11:00:00',
+        'until' => '2026-12-18 12:00:00',
+    ]));
     $text = $response->content()->toArray()['text'] ?? '';
 
     expect($text)->toContain('Telescope Entry Counts (hourly, all types):')
@@ -79,6 +84,24 @@ test('stats tool supports daily buckets', function () {
     expect(count($json['buckets']))->toBe(2);
     expect($json['group_by'])->toBe('day');
     expect(strlen($json['buckets'][0]['bucket']))->toBe(10);
+});
+
+test('stats tool converts a timezone offset to the application timezone', function () {
+    TelescopeTestHelpers::createTelescopeEntry([
+        'type' => 'exception',
+        'created_at' => '2026-12-18 18:30:00',
+    ]);
+
+    // 15:00 in -03:00 is 18:00 UTC, where Telescope stored the entry.
+    $response = (new StatsTool())->handle(new Request([
+        'since' => '2026-12-18T15:00:00-03:00',
+        'until' => '2026-12-18T15:59:59-03:00',
+    ]));
+    $text = $response->content()->toArray()['text'] ?? '';
+
+    expect($text)->toContain('Window: 2026-12-18 18:00:00 → 2026-12-18 18:59:59')
+        ->toContain('2026-12-18 18')
+        ->toContain('exception 1');
 });
 
 test('stats tool reports an empty window honestly', function () {
