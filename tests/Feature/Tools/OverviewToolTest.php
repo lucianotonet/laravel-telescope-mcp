@@ -2,6 +2,9 @@
 
 use Laravel\Mcp\Request;
 use Laravel\Telescope\Contracts\EntriesRepository;
+use Laravel\Telescope\EntryResult;
+use Laravel\Telescope\EntryType;
+use Laravel\Telescope\Storage\EntryQueryOptions;
 use LucianoTonet\TelescopeMcp\Mcp\Tools\OverviewTool;
 use Tests\Helpers\TelescopeTestHelpers;
 
@@ -45,7 +48,7 @@ test('overview returns exact counts, top exceptions and the slowest request in o
         ->toContain('Counts (exact SQL):')
         ->toContain('exception: 3')
         ->toContain('request: 2')
-        ->toContain('Top exception classes')
+        ->toContain('Top exception classes (of 3 scanned):')
         ->toContain('RuntimeException: 2 (66.7%)')
         ->toContain('TypeError: 1 (33.3%)')
         ->toContain('Slowest request: POST /api/reprice — 1,500.00 ms')
@@ -61,6 +64,93 @@ test('overview returns exact counts, top exceptions and the slowest request in o
     expect($json['slowest_request']['duration'])->toBe(1500);
     expect($json['failed_jobs'])->toBe(1);
     expect($json['derived_from']['exceptions_scanned'])->toBe(3);
+    expect($json['derived_from']['exceptions_complete'])->toBeTrue();
+});
+
+test('percentages stay relative to every scanned exception when the top list is cut', function () {
+    // 10 classes with distinct counts; only the top 5 are shown. If the
+    // percentage were relative to the shown five, A would read 33.3%.
+    foreach (['A' => 10, 'B' => 8, 'C' => 6, 'D' => 4, 'E' => 2, 'F' => 1, 'G' => 1, 'H' => 1, 'I' => 1, 'J' => 1] as $class => $times) {
+        foreach (range(1, $times) as $i) {
+            TelescopeTestHelpers::createTelescopeEntry(['type' => 'exception', 'content' => ['class' => "App\\Exceptions\\{$class}Exception"]]);
+        }
+    }
+
+    $response = (new OverviewTool())->handle(new Request(['since' => '-24 hours']), $this->repository);
+    $text = $response->content()->toArray()['text'] ?? '';
+
+    expect($text)->toContain('Top exception classes (of 35 scanned):')
+        ->toContain('AException: 10 (28.6%)')
+        ->toContain('BException: 8 (22.9%)')
+        ->not->toContain('(33.3%)')
+        ->not->toContain('FException');
+});
+
+test('the derived numbers say they are partial when the scan hits the page cap', function () {
+    $page = collect(range(1, 100))->map(fn(int $i) => new EntryResult(
+        "req-{$i}",
+        10000 - $i,
+        'batch-1',
+        'request',
+        null,
+        ['method' => 'GET', 'uri' => "/uri-{$i}", 'response_status' => 200, 'duration' => $i],
+        now(),
+        []
+    ));
+
+    $repository = Mockery::mock(EntriesRepository::class);
+    // Exceptions scan: empty (exhausted). Jobs scan: empty (exhausted).
+    // Requests scan: full pages until the safety cap stops it.
+    $repository->shouldReceive('get')->with(EntryType::EXCEPTION, Mockery::type(EntryQueryOptions::class))->andReturn(collect([]));
+    $repository->shouldReceive('get')->with(EntryType::JOB, Mockery::type(EntryQueryOptions::class))->andReturn(collect([]));
+    $repository->shouldReceive('get')->with(EntryType::REQUEST, Mockery::type(EntryQueryOptions::class))->andReturn($page);
+
+    $response = (new OverviewTool())->handle(new Request(['since' => '-24 hours']), $repository);
+    $text = $response->content()->toArray()['text'] ?? '';
+
+    expect($text)->toContain('Note: the derived numbers above are partial')
+        ->toContain('safety cap');
+
+    $json = overviewJson($text);
+    expect($json['derived_from']['requests_scanned'])->toBe(5000);
+    expect($json['derived_from']['requests_complete'])->toBeFalse();
+    expect($json['derived_from']['exceptions_complete'])->toBeTrue();
+});
+
+test('overview accepts until without since', function () {
+    TelescopeTestHelpers::createTelescopeEntry([
+        'type' => 'request',
+        'content' => ['uri' => '/inside', 'method' => 'GET', 'response_status' => 200, 'duration' => 5],
+        'created_at' => now()->subHours(3)->format('Y-m-d H:i:s'),
+    ]);
+    TelescopeTestHelpers::createTelescopeEntry([
+        'type' => 'request',
+        'content' => ['uri' => '/outside', 'method' => 'GET', 'response_status' => 200, 'duration' => 9],
+        'created_at' => now()->subMinutes(10)->format('Y-m-d H:i:s'),
+    ]);
+
+    $response = (new OverviewTool())->handle(new Request(['until' => '-1 hour']), $this->repository);
+    $text = $response->content()->toArray()['text'] ?? '';
+
+    // until alone makes the window [until - 24h, until]: the 3-hour-old
+    // request is inside, the 10-minute-old one is after the window.
+    expect($text)->toContain('request: 1')
+        ->toContain('/inside');
+});
+
+test('overview follows the app timezone when bounding the window', function () {
+    config(['app.timezone' => 'America/Sao_Paulo']);
+    date_default_timezone_set('America/Sao_Paulo');
+
+    TelescopeTestHelpers::createRequestEntry('batch-tz', ['uri' => '/tz', 'method' => 'GET', 'response_status' => 200, 'duration' => 3]);
+
+    $response = (new OverviewTool())->handle(new Request(), $this->repository);
+    $text = $response->content()->toArray()['text'] ?? '';
+
+    expect($text)->toContain('request: 1');
+
+    config(['app.timezone' => 'UTC']);
+    date_default_timezone_set('UTC');
 });
 
 test('overview reports an empty window honestly', function () {
