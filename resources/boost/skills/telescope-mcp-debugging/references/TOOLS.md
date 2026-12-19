@@ -20,7 +20,7 @@ Full picture of Telescope activity for a window in one call: exact per-type coun
 | `since` | string | −24 hours | Start of the window (Carbon-parsable) |
 | `until` | string | now | End of the window (Carbon-parsable) |
 
-**Note:** counts are exact (SQL); the derived parts (top exceptions, slowest request, failed jobs) scan entries like the list tools do and the output states how many were scanned.
+**Note:** counts are exact SQL counts of index-visible entries (`should_display_on_index`, matching Telescope listings — earlier occurrences of repeated exception families may be excluded even when recorded inside the window); the derived parts (top exceptions, slowest request, failed jobs) scan entries until exhaustion or the safety cap and state how many were scanned.
 
 **When to use:** the first call in any incident triage, before drilling into specific tools.
 

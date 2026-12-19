@@ -17,7 +17,7 @@ Telescope MCP exposes all Laravel Telescope telemetry data via the Model Context
 
 On top of exposing every Telescope entry type, the package derives answers the Telescope dashboard itself does not offer — always from data Telescope already records, nothing invented:
 
-- **Full picture in one call** — [`overview`](#overview) returns exact per-type counts, top exception classes, the slowest request and failed jobs for a window, instead of five separate tool calls.
+- **Full picture in one call** — [`overview`](#overview) returns exact per-type counts of index-visible entries (`should_display_on_index`), top exception classes, the slowest request and failed jobs for a window, instead of five separate tool calls.
 - **Incident time windows** — ask for the exact window ("exceptions between 15:00 and 16:00", "errors from the last 24 hours") instead of paging through recent entries and reading timestamps by eye. [`since` / `until`](#time-windows-since--until) on `requests`, `exceptions`, `queries`, `logs` and `http-client`.
 - **Compact summaries** — [`mode: summary`](#compact-summaries-mode-summary) turns a 60KB list of rows into "22 requests: 68% 200, 14% 500, …" plus the three most recent examples, keeping every AI conversation lean.
 - **Never skip anything silently** — every search reports how far back it scanned and gives the cursor to continue, so a filter or window never hides matches.
@@ -414,7 +414,7 @@ All 21 MCP tools are fully operational and provide structured responses with bot
 
 | Tool | Status | Description | Key Parameters |
 | ---- | ------ | ----------- | -------------- |
-| **Overview** | ✅ | Full picture in one call: counts per type, top exceptions, slowest request, failed jobs | `since`, `until` |
+| **Overview** | ✅ | Full picture in one call: index-visible counts per type, top exceptions, slowest request, failed jobs | `since`, `until` |
 | **Requests** | ✅ | Records incoming HTTP requests | `id`, `limit`, `method`, `status`, `path`, `before`, `since`, `until` |
 | **Exceptions** | ✅ | Tracks application errors with stack traces | `id`, `request_id`, `limit`, `since`, `until` |
 | **Queries** | ✅ | Monitors database queries with performance metrics | `id`, `limit`, `slow` (boolean), `before`, `since`, `until` |

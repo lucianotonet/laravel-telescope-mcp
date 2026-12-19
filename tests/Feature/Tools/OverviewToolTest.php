@@ -178,3 +178,110 @@ test('overview rejects a reversed window', function () {
     expect($response->isError())->toBeTrue();
     expect($response->content()->toArray()['text'] ?? '')->toContain('since must be earlier than or equal to until');
 });
+
+test('overview rejects bounds inside a DST fallback hour', function () {
+    config(['app.timezone' => 'America/New_York']);
+
+    $response = (new OverviewTool())->handle(new Request([
+        'since' => '2026-11-01T01:45:00-04:00',
+        'until' => '2026-11-01T01:15:00-05:00',
+    ]), $this->repository);
+
+    expect($response->isError())->toBeTrue();
+    expect($response->content()->toArray()['text'] ?? '')->toContain('daylight-saving fallback hour');
+
+    config(['app.timezone' => 'UTC']);
+});
+
+test('overview rounds fractional SQL lower bound up to match instant scan', function () {
+    $second = now()->startOfSecond();
+
+    // Recorded at the exact whole second, which is before `.500000`.
+    TelescopeTestHelpers::createTelescopeEntry([
+        'type' => 'exception',
+        'batch_id' => 'batch-frac',
+        'content' => ['class' => \RuntimeException::class, 'message' => 'before'],
+        'created_at' => $second->format('Y-m-d H:i:s'),
+    ]);
+
+    $response = (new OverviewTool())->handle(new Request([
+        'since' => $second->format('Y-m-d H:i:s') . '.500000',
+        'until' => $second->copy()->addSeconds(5)->format('Y-m-d H:i:s'),
+    ]), $this->repository);
+
+    $text = $response->content()->toArray()['text'] ?? '';
+    expect($text)->toContain('No entries in the window.');
+});
+
+test('overview includes both since and until in follow-up commands', function () {
+    $response = (new OverviewTool())->handle(new Request([
+        'since' => '2026-02-24 10:00:00',
+        'until' => '2026-02-24 12:00:00',
+    ]), $this->repository);
+
+    $text = $response->content()->toArray()['text'] ?? '';
+    expect($text)->toContain("exceptions --mode summary --since '2026-02-24 10:00:00' --until '2026-02-24 12:00:00'")
+        ->toContain("logs --since '2026-02-24 10:00:00' --until '2026-02-24 12:00:00'");
+});
+
+test('overview does not stop early on an entirely older page when entries are out of sequence order', function () {
+    // Page 1 has 100 entries older than `since`, Page 2 has 1 in-window entry.
+    // Because overview disables the chronological shortcut, it must still find Page 2.
+    $olderPage = collect(range(1, 100))->map(fn(int $i) => new EntryResult(
+        "old-{$i}",
+        200 - $i,
+        'batch-old',
+        'exception',
+        null,
+        ['class' => \LogicException::class, 'message' => 'old'],
+        now()->subDays(5),
+        []
+    ));
+
+    $inWindowPage = collect([
+        new EntryResult(
+            'in-win-1',
+            50,
+            'batch-in',
+            'exception',
+            null,
+            ['class' => \RuntimeException::class, 'message' => 'recent'],
+            now()->subMinutes(5),
+            []
+        ),
+    ]);
+
+    $repository = Mockery::mock(EntriesRepository::class);
+    $repository->shouldReceive('get')
+        ->with(EntryType::EXCEPTION, Mockery::type(EntryQueryOptions::class))
+        ->andReturn($olderPage, $inWindowPage);
+    $repository->shouldReceive('get')
+        ->with(EntryType::REQUEST, Mockery::type(EntryQueryOptions::class))
+        ->andReturn(collect([]));
+    $repository->shouldReceive('get')
+        ->with(EntryType::JOB, Mockery::type(EntryQueryOptions::class))
+        ->andReturn(collect([]));
+
+    $response = (new OverviewTool())->handle(new Request(['since' => '-24 hours']), $repository);
+    $text = $response->content()->toArray()['text'] ?? '';
+
+    expect($text)->toContain('RuntimeException: 1 (100.0%)');
+    $json = overviewJson($text);
+    expect($json['derived_from']['exceptions_scanned'])->toBe(101);
+    expect($json['derived_from']['exceptions_complete'])->toBeTrue();
+});
+
+test('overview works with CarbonImmutable bounds', function () {
+    \Illuminate\Support\Facades\Date::use(\Carbon\CarbonImmutable::class);
+    try {
+        TelescopeTestHelpers::createRequestEntry('batch-imm', ['uri' => '/imm', 'method' => 'GET', 'response_status' => 200, 'duration' => 7]);
+
+        $response = (new OverviewTool())->handle(new Request(), $this->repository);
+        $text = $response->content()->toArray()['text'] ?? '';
+
+        expect($response->isError())->toBeFalse()
+            ->and($text)->toContain('request: 1');
+    } finally {
+        \Illuminate\Support\Facades\Date::useDefault();
+    }
+});

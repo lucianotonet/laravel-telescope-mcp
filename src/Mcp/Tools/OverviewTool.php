@@ -2,11 +2,13 @@
 
 namespace LucianoTonet\TelescopeMcp\Mcp\Tools;
 
+use Carbon\CarbonInterface;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Illuminate\Support\Facades\DB;
 use Laravel\Mcp\Request;
 use Laravel\Mcp\Response;
 use Laravel\Mcp\Server\Tool;
+use Laravel\Telescope\Contracts\EntriesRepository;
 use Laravel\Telescope\EntryType;
 use LucianoTonet\TelescopeMcp\Mcp\Tools\Traits\BatchQuerySupport;
 use LucianoTonet\TelescopeMcp\Mcp\Tools\Traits\TimeRangeSupport;
@@ -27,7 +29,7 @@ class OverviewTool extends Tool
     protected string $title = 'Telescope Overview';
     protected string $description = 'One-call picture of Telescope activity for a time window: exact counts per entry type, top exception classes, the slowest request and failed jobs.';
 
-    public function handle(Request $request, $repository): Response
+    public function handle(Request $request, EntriesRepository $repository): Response
     {
         try {
             $timezone = config('app.timezone', 'UTC');
@@ -44,7 +46,13 @@ class OverviewTool extends Tool
                 return Response::error('Error: since must be earlier than or equal to until.');
             }
 
-            $counts = $this->countsByType($since, $until);
+            $lowerBound = $this->sqlLowerBound($since->copy()->setTimezone($timezone));
+            $upperBound = $until->copy()->setTimezone($timezone)->format('Y-m-d H:i:s');
+            if ($this->fallbackHourOverlap($since->copy()->setTimezone($timezone), $until->copy()->setTimezone($timezone), $lowerBound, $upperBound) === 'boundary') {
+                return Response::error('Error: since or until falls inside a daylight-saving fallback hour in the application timezone and cannot be represented unambiguously against stored timestamps; narrow or widen the window past that hour.');
+            }
+
+            $counts = $this->countsByType($lowerBound, $upperBound);
             $scans = [
                 'exceptions' => $this->derive($repository, EntryType::EXCEPTION, $since, $until, $request),
                 'requests' => $this->derive($repository, EntryType::REQUEST, $since, $until, $request),
@@ -98,14 +106,12 @@ class OverviewTool extends Tool
      * to every listing without a tag/batch (EntryModel::filter), so these
      * numbers are the ones a drill-down would show.
      */
-    protected function countsByType($since, $until): array
+    protected function countsByType(string $lowerBound, string $upperBound): array
     {
-        $timezone = config('app.timezone', 'UTC');
-
         return DB::connection($this->getTelescopeConnection())
             ->table('telescope_entries')
-            ->where('created_at', '>=', $since->copy()->setTimezone($timezone)->format('Y-m-d H:i:s'))
-            ->where('created_at', '<=', $until->copy()->setTimezone($timezone)->format('Y-m-d H:i:s'))
+            ->where('created_at', '>=', $lowerBound)
+            ->where('created_at', '<=', $upperBound)
             ->where('should_display_on_index', true)
             ->groupBy('type')
             ->selectRaw('type, COUNT(*) as total')
@@ -114,13 +120,77 @@ class OverviewTool extends Tool
     }
 
     /**
-     * Content-derived numbers scan the entry stream like the list tools do,
-     * stopping at the trait's page safety cap.
+     * Stored timestamps have whole-second precision: a fractional lower bound
+     * rounds up to the next second (so an entry in the preceding second is
+     * excluded), while whole-second bounds stay inclusive.
      */
-    protected function derive($repository, string $type, $since, $until, Request $request, ?callable $filter = null): array
+    protected function sqlLowerBound(CarbonInterface $since): string
     {
-        // $limit is unused by the bounded reader; the scan is bounded by the
-        // window and the trait's page safety cap.
+        if ((int) $since->format('u') > 0) {
+            return $since->copy()->startOfSecond()->addSecond()->format('Y-m-d H:i:s');
+        }
+
+        return $since->format('Y-m-d H:i:s');
+    }
+
+    /**
+     * Telescope stores `created_at` as naive wall-clock strings in the app
+     * timezone. When a boundary falls inside a daylight-saving fallback hour
+     * (or the formatted bounds invert), SQL cannot isolate the requested
+     * instant — return 'boundary' so the caller gets an error.
+     *
+     * @return 'none'|'boundary'
+     */
+    protected function fallbackHourOverlap(CarbonInterface $since, CarbonInterface $until, string $lowerBound, string $upperBound): string
+    {
+        $localSince = $since->format('Y-m-d H:i:s');
+
+        if ($localSince > $upperBound) {
+            return 'boundary';
+        }
+
+        try {
+            $transitions = $since->getTimezone()->getTransitions(
+                $since->getTimestamp() - 86400,
+                $until->getTimestamp() + 86400
+            );
+        } catch (\Throwable $e) {
+            return 'none';
+        }
+
+        if (! is_array($transitions) || count($transitions) < 2) {
+            return 'none';
+        }
+
+        for ($i = 1; $i < count($transitions); $i++) {
+            $oldOffset = $transitions[$i - 1]['offset'];
+            $newOffset = $transitions[$i]['offset'];
+
+            if ($newOffset >= $oldOffset) {
+                continue;
+            }
+
+            $repeatedStart = gmdate('Y-m-d H:i:s', $transitions[$i]['ts'] + $newOffset);
+            $repeatedEnd = gmdate('Y-m-d H:i:s', $transitions[$i]['ts'] + $oldOffset);
+
+            $inRepeated = fn(string $value): bool => $value >= $repeatedStart && $value < $repeatedEnd;
+
+            if ($inRepeated($localSince) || $inRepeated($lowerBound) || $inRepeated($upperBound)) {
+                return 'boundary';
+            }
+        }
+
+        return 'none';
+    }
+
+    /**
+     * Content-derived numbers scan the entry stream like the list tools do,
+     * stopping at actual exhaustion or the trait's page safety cap.
+     */
+    protected function derive(EntriesRepository $repository, string $type, $since, $until, Request $request, ?callable $filter = null): array
+    {
+        // $limit is unused by the bounded reader; $allowEarlyStop is false so
+        // out-of-order buffered writes cannot cause a premature `complete=true`.
         return $this->readEntriesInTimeRange(
             $repository,
             $type,
@@ -128,7 +198,10 @@ class OverviewTool extends Tool
             1,
             $filter,
             $since,
-            $until
+            $until,
+            100,
+            null,
+            false
         );
     }
 
@@ -177,12 +250,15 @@ class OverviewTool extends Tool
                 . "Narrow the window with since/until for a complete scan.\n";
         }
 
+        $sinceFormatted = DateFormatter::format($since);
+        $untilFormatted = DateFormatter::format($until);
+
         $output .= "\nNext steps:\n";
-        $output .= "- exceptions --mode summary to see all classes in the window\n";
+        $output .= "- exceptions --mode summary --since '{$sinceFormatted}' --until '{$untilFormatted}' to see all classes in the window\n";
         if ($slowest !== null) {
             $output .= "- queries --request_id {$slowest['id']} for the slowest request's queries\n";
         }
-        $output .= "- logs --since '" . DateFormatter::format($since) . "' for the window's log entries\n";
+        $output .= "- logs --since '{$sinceFormatted}' --until '{$untilFormatted}' for the window's log entries\n";
 
         $json = [
             'window' => [
