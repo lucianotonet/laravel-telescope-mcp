@@ -17,9 +17,9 @@ class TimeRangeSupportHarness
         return $this->timeRange($request);
     }
 
-    public function read(EntriesRepository $repository, string $type, Request $request, int $limit, ?callable $filter, ?\Carbon\Carbon $since, ?\Carbon\Carbon $until, int $window = 100): array
+    public function read(EntriesRepository $repository, string $type, Request $request, int $limit, ?callable $filter, ?\Carbon\Carbon $since, ?\Carbon\Carbon $until, int $window = 100, ?string $tag = null): array
     {
-        return $this->readEntriesInTimeRange($repository, $type, $request, $limit, $filter, $since, $until, $window);
+        return $this->readEntriesInTimeRange($repository, $type, $request, $limit, $filter, $since, $until, $window, $tag);
     }
 
     public function note(array $read, int $limit, string $noun): string
@@ -48,6 +48,43 @@ test('time boundaries accept absolute and relative dates', function () {
 
     expect($since->toDateTimeString())->toBe('2026-02-24 15:00:00');
     expect($until->lessThanOrEqualTo(now()))->toBeTrue();
+});
+
+test('explicit timezone offsets are converted to the application timezone', function () {
+    config(['app.timezone' => 'UTC']);
+    $harness = new TimeRangeSupportHarness();
+
+    [$since, $until] = $harness->range(new Request([
+        'since' => '2026-12-18T15:00:00-03:00',
+        'until' => '2026-12-18T15:59:59-03:00',
+    ]));
+
+    // 15:00 in -03:00 is 18:00 UTC; the stored created_at is app timezone.
+    expect($since->format('Y-m-d H:i:s'))->toBe('2026-12-18 18:00:00');
+    expect($until->format('Y-m-d H:i:s'))->toBe('2026-12-18 18:59:59');
+    expect($since->getTimezone()->getName())->toBe('UTC');
+});
+
+test('timezone offsets convert to a non-UTC application timezone', function () {
+    config(['app.timezone' => 'America/Sao_Paulo']);
+    $harness = new TimeRangeSupportHarness();
+
+    [$since] = $harness->range(new Request(['since' => '2026-12-18T18:00:00Z']));
+
+    expect($since->format('Y-m-d H:i:s'))->toBe('2026-12-18 15:00:00');
+    expect($since->getTimezone()->getName())->toBe('America/Sao_Paulo');
+});
+
+test('naive date strings are parsed in the app timezone even when PHP default differs', function () {
+    config(['app.timezone' => 'America/Sao_Paulo']);
+    $harness = new TimeRangeSupportHarness();
+
+    // PHP's default timezone is still UTC in the test process; the naive
+    // string must be read as Sao Paulo wall-clock time, not shifted from UTC.
+    [$since] = $harness->range(new Request(['since' => '2026-12-18 15:00:00']));
+
+    expect($since->format('Y-m-d H:i:s'))->toBe('2026-12-18 15:00:00');
+    expect($since->getTimezone()->getName())->toBe('America/Sao_Paulo');
 });
 
 test('time boundaries reject values Carbon cannot parse', function () {
@@ -145,6 +182,41 @@ test('a bounded read continues past one older entry, which sequence order does n
     );
 
     expect(array_column($read['matches'], 'id'))->toBe(['in-window', 'in-window-2']);
+    expect($read['exhausted'])->toBeTrue();
+});
+
+test('a bounded read with a tag filter does not stop at an older tagged page', function () {
+    $now = now();
+    // Descending sequence, but the first tagged page is entirely older than
+    // since (delayed storage can store an older recorded time after a newer
+    // one) — a tag filter must not let that page end the scan.
+    $pageOne = collect([
+        timeRangeEntry('tag-old-2', 4, $now->copy()->subHours(3)),
+        timeRangeEntry('tag-old-1', 3, $now->copy()->subHours(2)),
+    ]);
+    $pageTwo = collect([
+        timeRangeEntry('tag-in-window', 2, $now->copy()->subMinutes(30)),
+    ]);
+
+    $repository = Mockery::mock(EntriesRepository::class);
+    $repository->shouldReceive('get')->andReturnUsing(fn(string $type, EntryQueryOptions $options) => $options->beforeSequence === null
+        ? $pageOne
+        : $pageTwo);
+
+    $harness = new TimeRangeSupportHarness();
+    $read = $harness->read(
+        $repository,
+        EntryType::EXCEPTION,
+        new Request(),
+        50,
+        null,
+        $now->copy()->subHour(),
+        null,
+        2,
+        'Auth:7'
+    );
+
+    expect(array_column($read['matches'], 'id'))->toBe(['tag-in-window']);
     expect($read['exhausted'])->toBeTrue();
 });
 

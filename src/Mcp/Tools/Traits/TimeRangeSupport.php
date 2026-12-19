@@ -67,7 +67,14 @@ trait TimeRangeSupport
         }
 
         try {
-            return Carbon::parse($value);
+            // Telescope stores `created_at` strings in the app timezone.
+            // Parse naive strings in it (even when PHP's default timezone
+            // differs), honour an explicit offset/timezone in the input, and
+            // convert to the app timezone so the bound names the intended
+            // instant rather than its local wall-clock string.
+            $timezone = config('app.timezone', 'UTC');
+
+            return Carbon::parse($value, $timezone)->setTimezone($timezone);
         } catch (\Throwable $e) {
             throw new \InvalidArgumentException(
                 "Invalid time value '{$value}'. Use a date Carbon can parse, e.g. '2026-02-24 15:30:00' or '-24 hours'."
@@ -102,7 +109,8 @@ trait TimeRangeSupport
         ?callable $filter,
         ?Carbon $since,
         ?Carbon $until,
-        int $window = 100
+        int $window = 100,
+        ?string $tag = null
     ): array {
         $matches = [];
         $read = 0;
@@ -115,6 +123,9 @@ trait TimeRangeSupport
             $options = (new EntryQueryOptions())->limit($window);
             if ($before !== null) {
                 $options->beforeSequence($before);
+            }
+            if ($tag !== null) {
+                $options->tag($tag);
             }
 
             $results = $repository->get($type, $options);
@@ -161,8 +172,12 @@ trait TimeRangeSupport
             }
 
             // A page that is entirely older than `since` says the window is
-            // behind us, and every page after it will be too.
-            if ($since !== null && $dated > 0 && $older === $dated) {
+            // behind us — but only without a tag filter. The tag filter runs
+            // in SQL and removes untagged entries from the page, which breaks
+            // the sequence≈chronology assumption (an interloping untagged
+            // entry can hide a tagged one on a later page), so a tagged scan
+            // walks until the entries run out or the cap stops it.
+            if ($tag === null && $since !== null && $dated > 0 && $older === $dated) {
                 $exhausted = true;
                 break;
             }

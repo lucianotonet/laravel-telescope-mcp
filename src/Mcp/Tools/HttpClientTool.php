@@ -11,6 +11,7 @@ use Laravel\Telescope\EntryType;
 use LucianoTonet\TelescopeMcp\Mcp\Tools\Traits\PagingSupport;
 use LucianoTonet\TelescopeMcp\Mcp\Tools\Traits\TimeRangeSupport;
 use LucianoTonet\TelescopeMcp\Mcp\Tools\Traits\SummarySupport;
+use LucianoTonet\TelescopeMcp\Mcp\Tools\Traits\UserTagSupport;
 use LucianoTonet\TelescopeMcp\Support\DateFormatter;
 
 /**
@@ -21,6 +22,7 @@ class HttpClientTool extends Tool
     use PagingSupport;
     use TimeRangeSupport;
     use SummarySupport;
+    use UserTagSupport;
 
     protected string $name = 'http-client';
     protected string $title = 'Telescope HTTP Client';
@@ -31,6 +33,7 @@ class HttpClientTool extends Tool
         try {
             if ($id = $request->get('id')) {
                 return $this->refuseTimeRangeWith($request, 'id')
+                    ?? $this->refuseUserTagWith($request, 'id')
                     ?? $this->getRequestDetails($id, $repository);
             }
             return $this->listRequests($request, $repository);
@@ -51,6 +54,7 @@ class HttpClientTool extends Tool
             'before' => $schema->integer()->description('Only requests recorded before this sequence number, the cursor Telescope\'s dashboard uses to load older entries. A filtered search that reads 100 requests gives the number to pass here to keep searching'),
             'since' => $schema->string()->description('Only client requests recorded at or after this date (anything Carbon can parse, e.g. "2026-02-24 15:00:00" or "-24 hours"). Can\'t be combined with id'),
             'until' => $schema->string()->description('Only client requests recorded at or before this date. Can\'t be combined with id'),
+            'user' => $schema->string()->description('Only client requests made under this authenticated user ID (a number, UUID or ULID; Telescope records an Auth:{id} tag on entries made while the default guard had a user). Can\'t be combined with id'),
         ];
     }
 
@@ -85,12 +89,13 @@ class HttpClientTool extends Tool
 
         [$since, $until] = $this->timeRange($request);
         $bounded = $since !== null || $until !== null;
+        $userTag = $this->userTag($request);
 
         $read = $bounded
-            ? $this->readEntriesInTimeRange($repository, EntryType::CLIENT_REQUEST, $request, $limit, $filter, $since, $until)
-            : $this->readEntries($repository, EntryType::CLIENT_REQUEST, $request, $limit, $filter);
-        if ($read['empty']) {
-            return Response::text("No HTTP client requests found.");
+            ? $this->readEntriesInTimeRange($repository, EntryType::CLIENT_REQUEST, $request, $limit, $filter, $since, $until, tag: $userTag)
+            : $this->readEntries($repository, EntryType::CLIENT_REQUEST, $request, $limit, $filter, tag: $userTag);
+        if ($read['empty'] || ($userTag !== null && $read['read'] === 0)) {
+            return Response::text($userTag === null ? 'No HTTP client requests found.' : $this->emptyForUserMessage('HTTP client requests', $userTag));
         }
 
         $requests = [];
@@ -107,18 +112,20 @@ class HttpClientTool extends Tool
             ];
         }
 
+        $userNote = $userTag !== null ? $this->userFilterNote($userTag) : '';
+
         if ($this->summaryRequested($request)) {
             return $this->summaryResponse(
                 'HTTP Client Requests',
                 $requests,
                 'status',
                 'url',
-                [],
+                $userTag !== null ? ['user_tag' => $userTag] : [],
                 null,
                 'created_at',
-                $bounded
+                ($bounded
                     ? $this->timeRangeNote($read, $limit, 'requests')
-                    : $this->carryOnNote($read, $limit, 'requests')
+                    : $this->carryOnNote($read, $limit, 'requests')) . $userNote
             );
         }
 
@@ -142,8 +149,13 @@ class HttpClientTool extends Tool
         $table .= $bounded
             ? $this->timeRangeNote($read, $limit, 'requests')
             : $this->carryOnNote($read, $limit, 'requests');
+        $table .= $userNote;
 
-        $table .= "\n\n--- JSON Data ---\n" . json_encode(['total' => count($requests), 'requests' => $requests], JSON_PRETTY_PRINT);
+        $table .= "\n\n--- JSON Data ---\n" . json_encode(array_filter([
+            'total' => count($requests),
+            'requests' => $requests,
+            'user_tag' => $userTag,
+        ], fn($value) => $value !== null), JSON_PRETTY_PRINT);
         return Response::text($table);
     }
 

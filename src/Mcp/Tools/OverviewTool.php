@@ -8,6 +8,7 @@ use Laravel\Mcp\Request;
 use Laravel\Mcp\Response;
 use Laravel\Mcp\Server\Tool;
 use Laravel\Telescope\EntryType;
+use LucianoTonet\TelescopeMcp\Mcp\Tools\Traits\BatchQuerySupport;
 use LucianoTonet\TelescopeMcp\Mcp\Tools\Traits\TimeRangeSupport;
 use LucianoTonet\TelescopeMcp\Support\DateFormatter;
 use LucianoTonet\TelescopeMcp\Support\ResultSummarizer;
@@ -19,6 +20,7 @@ use LucianoTonet\TelescopeMcp\Support\ResultSummarizer;
  */
 class OverviewTool extends Tool
 {
+    use BatchQuerySupport;
     use TimeRangeSupport;
 
     protected string $name = 'overview';
@@ -28,10 +30,19 @@ class OverviewTool extends Tool
     public function handle(Request $request, $repository): Response
     {
         try {
+            $timezone = config('app.timezone', 'UTC');
+
             [$since, $until] = $this->timeRange($request);
 
-            $until ??= now();
+            $until ??= now($timezone);
             $since ??= $until->copy()->subDay();
+
+            // timeRange() only compares both bounds when the caller supplied
+            // them; re-check after defaults so `since: 2030-01-01` without
+            // `until` is rejected too instead of returning a false empty.
+            if ($since->gt($until)) {
+                return Response::error('Error: since must be earlier than or equal to until.');
+            }
 
             $counts = $this->countsByType($since, $until);
             $scans = [
@@ -89,10 +100,12 @@ class OverviewTool extends Tool
      */
     protected function countsByType($since, $until): array
     {
-        return DB::connection(config('telescope.storage.database.connection', config('database.default')))
+        $timezone = config('app.timezone', 'UTC');
+
+        return DB::connection($this->getTelescopeConnection())
             ->table('telescope_entries')
-            ->where('created_at', '>=', $since->format('Y-m-d H:i:s'))
-            ->where('created_at', '<=', $until->format('Y-m-d H:i:s'))
+            ->where('created_at', '>=', $since->copy()->setTimezone($timezone)->format('Y-m-d H:i:s'))
+            ->where('created_at', '<=', $until->copy()->setTimezone($timezone)->format('Y-m-d H:i:s'))
             ->where('should_display_on_index', true)
             ->groupBy('type')
             ->selectRaw('type, COUNT(*) as total')
@@ -155,9 +168,12 @@ class OverviewTool extends Tool
 
         $incomplete = array_filter($scans, fn(array $scan) => ! $scan['exhausted']);
         if ($incomplete !== []) {
-            $output .= "\nNote: the derived numbers above are partial — the scan stopped at the "
-                . ($incomplete['exceptions']['read'] ?? 0) . '/' . ($incomplete['requests']['read'] ?? 0) . '/'
-                . ($incomplete['jobs']['read'] ?? 0) . " entries scanned per type (safety cap). "
+            $summary = implode(', ', array_map(
+                fn(string $type, array $scan) => "{$type}: {$scan['read']}",
+                array_keys($incomplete),
+                $incomplete
+            ));
+            $output .= "\nNote: the derived numbers above are partial — the scan hit the safety cap on {$summary} entries. "
                 . "Narrow the window with since/until for a complete scan.\n";
         }
 

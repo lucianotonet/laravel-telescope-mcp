@@ -159,6 +159,18 @@ claude mcp add -s local -t stdio laravel-telescope php artisan telescope-mcp:ser
 }
 ```
 
+> **Tip (Streamable HTTP):** To connect to a running app over HTTP instead of `stdio` (for example `https://your-local-domain.test/telescope-mcp` or a remote endpoint), use `"url"` instead of `command`/`args`:
+> ```json
+> {
+>   "mcpServers": {
+>     "laravel-telescope": {
+>       "url": "https://your-local-domain.test/telescope-mcp"
+>     }
+>   }
+> }
+> ```
+> If you expose the HTTP endpoint publicly, enable authentication first (see "Secure Streamable HTTP in IDEs").
+
 ### OpenCode
 OpenCode uses a different key and requires the absolute path to `artisan`.
 
@@ -359,6 +371,34 @@ payload instead of every row. The default `mode: full` is unchanged, so clients
 that parse the full table and JSON are not affected. Summaries also work with
 the tools' filters and `request_id` lookups.
 
+### Trend analysis (`stats`)
+
+`stats` is an aggregation the Telescope dashboard does not offer: exact
+hourly/daily counts per entry type, computed with a single SQL `GROUP BY`
+over the entries table range-filtered on the indexed `created_at` column
+(not memory-sampled). Useful for "exceptions per hour over the last 24h" and
+rate checks after a deploy.
+
+```
+@laravel-telescope-mcp stats --group_by hour --since "-24 hours"
+@laravel-telescope-mcp stats --group_by day --type exception
+```
+
+Parameters: `group_by` (`hour`/`day`, default `hour`), optional `type` filter,
+and `since`/`until` (same date parsing as the time windows above; defaults to
+the last 24 hours). Windows are shown in the application timezone; an explicit
+offset or timezone in `since`/`until` is converted to it. The span is capped at
+31 days for hourly buckets and 366 days for daily buckets. Windows starting
+or ending inside a daylight-saving fallback hour in the application timezone
+are rejected because stored timestamps are wall-clock strings; windows that
+span the entire repeated hour are allowed (hourly output notes that both
+occurrences share that bucket).
+
+Counts follow Telescope's listing filter (`should_display_on_index = true`):
+entries hidden from the index — such as older occurrences of a repeated
+exception class, which Telescope collapses into its latest occurrence — are
+excluded, so past buckets can undercount repeated exceptions.
+
 ### Natural Language Queries
 
 * *"Show me the last 5 error logs from the application"*
@@ -380,11 +420,11 @@ All 21 MCP tools are fully operational and provide structured responses with bot
 | **Queries** | ✅ | Monitors database queries with performance metrics | `id`, `limit`, `slow` (boolean), `before`, `since`, `until` |
 | **Logs** | ✅ | Records application logs with filtering | `id`, `limit`, `level`, `message`, `before`, `since`, `until` |
 | **HTTP Client** | ✅ | Monitors outgoing HTTP requests | `id`, `limit`, `method`, `status`, `url`, `before`, `since`, `until` |
-| **Requests** | ✅ | Records incoming HTTP requests | `id`, `limit`, `method`, `status`, `path`, `before`, `mode` |
-| **Exceptions** | ✅ | Tracks application errors with stack traces | `id`, `request_id`, `limit`, `mode` |
-| **Queries** | ✅ | Monitors database queries with performance metrics | `id`, `limit`, `slow` (boolean), `before`, `mode` |
-| **Logs** | ✅ | Records application logs with filtering | `id`, `limit`, `level`, `message`, `before`, `mode` |
-| **HTTP Client** | ✅ | Monitors outgoing HTTP requests | `id`, `limit`, `method`, `status`, `url`, `before`, `mode` |
+| **Requests** | ✅ | Records incoming HTTP requests | `id`, `limit`, `method`, `status`, `path`, `before`, `since`, `until`, `mode`, `user` |
+| **Exceptions** | ✅ | Tracks application errors with stack traces | `id`, `request_id`, `limit`, `mode`, `user` |
+| **Queries** | ✅ | Monitors database queries with performance metrics | `id`, `limit`, `slow` (boolean), `before`, `since`, `until`, `mode`, `user`, `repeated` (boolean, N+1) |
+| **Logs** | ✅ | Records application logs with filtering | `id`, `limit`, `level`, `message`, `before`, `since`, `until`, `mode`, `user` |
+| **HTTP Client** | ✅ | Monitors outgoing HTTP requests | `id`, `limit`, `method`, `status`, `url`, `before`, `since`, `until`, `mode`, `user` |
 | **Mail** | ✅ | Monitors email operations | `id`, `limit`, `to`, `subject`, `before` |
 | **Notifications** | ✅ | Records notification dispatches | `id`, `limit`, `channel`, `status`, `before` |
 | **Jobs** | ✅ | Tracks queued job executions | `id`, `limit`, `status`, `queue`, `before` |
@@ -399,6 +439,7 @@ All 21 MCP tools are fully operational and provide structured responses with bot
 | **Gates** | ✅ | Records authorization checks | `id`, `limit`, `ability`, `result`, `before` |
 | **Batches** | ✅ | Lists and analyzes batch operations | `id`, `limit`, `status`, `name`, `before` |
 | **Prune** | ✅ | Removes old Telescope entries | `hours` |
+| **Stats** | ✅ | Aggregates entries into hourly/daily counts per type (trend analysis) | `group_by` (`hour`/`day`), `type`, `since`, `until` |
 
 ## Current Status & Features
 

@@ -1,6 +1,6 @@
 ---
 name: laravel-telescope-mcp
-description: Investigate Laravel runtime behavior through the real 19 Telescope MCP tools, with practical filtering and cross-correlation guidance.
+description: Investigate Laravel runtime behavior through the real 20 Telescope MCP tools, with practical filtering and cross-correlation guidance.
 compatible_agents:
   - Claude Code
   - Cursor
@@ -61,6 +61,7 @@ When asked "what is going on?", run `overview` first (`since`/`until`, default l
 - `schedule`
 - `views`
 - `prune`
+- `stats`
 
 ## Parameter guide
 
@@ -80,16 +81,18 @@ When asked "what is going on?", run `overview` first (`since`/`until`, default l
 - `exceptions`: `request_id`, `since`, `until`.
 - `logs`: `request_id`, `level`, `message`, `before`, `since`, `until`.
 - `mode` (string, `full` by default; `summary` opt-in): on `requests`, `exceptions`, `queries`, `logs` and `http-client`, get counts by class/level/status/SQL shape plus three recent examples instead of the full rows. Use it first when a result set may be large, then drop it for the entries that matter.
+- `user` (string): narrow `requests`, `exceptions`, `queries`, `logs` and `http-client` to entries made while the default guard had a user — Telescope records an `Auth:{id}` tag on every such entry. The value is whatever `getAuthIdentifier()` returns: number, UUID or ULID (numeric ids normalise leading zeros; other formats — an email as the identifier, or values longer than 64 characters — are refused). Combinable with other list filters; not valid with `id`, `request_id` or `path`. Note the coverage: background work and requests where the user is resolved on a non-default guard (e.g. Sanctum) may lack the tag and stay out of the results; a narrowed result names the tag it used, and an empty one says so too.
+- `repeated` (boolean, opt-in, `queries` only): group the request's queries by their prepared-statement fingerprint (Telescope's recorded `hash`, placeholders intact — the stored `sql` has bindings already replaced) and flag read statements that ran 5+ times (likely N+1), with total time and the first originating `file:line`. The analysis covers every query of the request up to 1,000, regardless of the `slow` filter or display `limit`. Requires `request_id` or `path`; not with `mode=summary`.
 
 ### Request and performance analysis
-- `requests`: `method`, `status`, `path`, `include_related`, `include_queries`, `before`, `mode`.
-- `queries`: `request_id`, `path`, `slow`, `before`, `mode`.
+- `requests`: `method`, `status`, `path`, `include_related`, `include_queries`, `before`, `mode`, `user`.
+- `queries`: `request_id`, `path`, `slow`, `before`, `mode`, `user`, `repeated`.
 - `views`: `request_id`.
-- `http-client`: `method`, `status`, `url`, `before`, `mode`.
+- `http-client`: `method`, `status`, `url`, `before`, `mode`, `user`.
 
 ### Errors and diagnostics
-- `exceptions`: `request_id`, `mode`.
-- `logs`: `request_id`, `level`, `message`, `before`, `mode`.
+- `exceptions`: `request_id`, `mode`, `user`.
+- `logs`: `request_id`, `level`, `message`, `before`, `mode`, `user`.
 
 ### Queue and background processing
 - `jobs`: `status`, `queue`, `before`.
@@ -108,6 +111,9 @@ When asked "what is going on?", run `overview` first (`since`/`until`, default l
 
 ### Data retention
 - `prune`: `hours` (default 24) to delete entries older than the window.
+
+## Trend analysis
+- `stats`: `group_by` (`hour`/`day`), `type` (optional entry type) and `since`/`until` (default last 24h). Exact SQL aggregation over the entries table — use for "exceptions per hour" style questions the other tools cannot answer. Counts follow Telescope's `should_display_on_index` filter, so repeated exception classes (collapsed into their latest occurrence) don't add to older buckets; explicit timezone offsets in `since`/`until` are converted to the app timezone.
 
 ## Recommended workflows
 

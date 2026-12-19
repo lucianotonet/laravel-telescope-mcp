@@ -109,7 +109,8 @@ test('the derived numbers say they are partial when the scan hits the page cap',
     $text = $response->content()->toArray()['text'] ?? '';
 
     expect($text)->toContain('Note: the derived numbers above are partial')
-        ->toContain('safety cap');
+        ->toContain('safety cap on requests: 5000 entries')
+        ->not->toContain('0/5000/0');
 
     $json = overviewJson($text);
     expect($json['derived_from']['requests_scanned'])->toBe(5000);
@@ -138,11 +139,17 @@ test('overview accepts until without since', function () {
         ->toContain('/inside');
 });
 
-test('overview follows the app timezone when bounding the window', function () {
+test('overview follows the app timezone even when PHP default timezone differs', function () {
     config(['app.timezone' => 'America/Sao_Paulo']);
-    date_default_timezone_set('America/Sao_Paulo');
+    date_default_timezone_set('UTC');
 
-    TelescopeTestHelpers::createRequestEntry('batch-tz', ['uri' => '/tz', 'method' => 'GET', 'response_status' => 200, 'duration' => 3]);
+    // Stored in America/Sao_Paulo wall-clock time, just like Telescope does.
+    TelescopeTestHelpers::createTelescopeEntry([
+        'type' => 'request',
+        'batch_id' => 'batch-tz',
+        'content' => ['uri' => '/tz', 'method' => 'GET', 'response_status' => 200, 'duration' => 3],
+        'created_at' => now('America/Sao_Paulo')->subMinutes(5)->format('Y-m-d H:i:s'),
+    ]);
 
     $response = (new OverviewTool())->handle(new Request(), $this->repository);
     $text = $response->content()->toArray()['text'] ?? '';
@@ -150,7 +157,13 @@ test('overview follows the app timezone when bounding the window', function () {
     expect($text)->toContain('request: 1');
 
     config(['app.timezone' => 'UTC']);
-    date_default_timezone_set('UTC');
+});
+
+test('overview rejects a future since without until', function () {
+    $response = (new OverviewTool())->handle(new Request(['since' => '2030-01-01']), $this->repository);
+
+    expect($response->isError())->toBeTrue();
+    expect($response->content()->toArray()['text'] ?? '')->toContain('since must be earlier than or equal to until');
 });
 
 test('overview reports an empty window honestly', function () {

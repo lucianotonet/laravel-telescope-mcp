@@ -5,7 +5,7 @@ description: Analyze and debug Laravel applications using Telescope MCP telemetr
 
 # Telescope MCP Debugging
 
-Laravel Telescope MCP exposes real-time application telemetry through 19 MCP tools. Use these tools to inspect, correlate, and debug your Laravel application without touching log files or the Telescope UI.
+Laravel Telescope MCP exposes real-time application telemetry through 20 MCP tools. Use these tools to inspect, correlate, and debug your Laravel application without touching log files or the Telescope UI.
 
 ## Prerequisites
 
@@ -41,6 +41,7 @@ If tools return errors, verify:
 | `views` | Rendered Blade views | `request_id` |
 | `dumps` | Variable dumps (dd/dump) | — |
 | `batches` | Job batch operations | `status` (pending/processing/finished/failed/cancelled), `name`, `before` |
+| `stats` | Hourly/daily entry counts per type (trend analysis) | `group_by` (hour/day), `type`, `since`, `until` |
 
 ### Administrative Tools
 
@@ -48,10 +49,12 @@ If tools return errors, verify:
 |------|-------------|----------------|
 | `prune` | Delete old Telescope entries | `hours` (default: 24) — **destructive** |
 
-### Common Parameters (all tools)
+**Note:** `stats` counts only entries Telescope keeps on its index (`should_display_on_index`): repeated exception classes collapse into their latest occurrence, so older buckets may undercount them.
 
-- `id` — Retrieve detailed entry by its Telescope ID
-- `limit` — Maximum results to return (default: 50, max: 100)
+### Common Parameters (listing tools)
+
+- `id` — Retrieve detailed entry by its Telescope ID (not `stats` or `prune`)
+- `limit` — Maximum results to return (default: 50, max: 100; not `stats` or `prune`)
 - `request_id` — Filter entries belonging to a specific HTTP request (available on: logs, exceptions, queries, cache, events, models, views)
 
 ## Common Debugging Workflows

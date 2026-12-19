@@ -5,6 +5,8 @@ Complete parameter documentation for all 21 MCP tools. Each tool queries Laravel
 **Global constraints:** All `limit` parameters cap at 100. All tools return combined human-readable (ASCII table) and structured (JSON) output.
 
 **Time windows:** `requests`, `exceptions`, `queries`, `logs` and `http-client` accept inclusive `since` / `until` on list calls. Dates are parsed by Carbon (`2026-02-24 15:00:00`, `-24 hours`, `today`). The search reads pages back to `since` (up to 50) and reports the next `before` cursor when it stops early. Not valid with `id` or `request_id`; the `path` lookup of `queries` is excluded too (`requests` treats `path` as a filter and accepts it).
+
+**User filter:** the same five tools accept `user` (the value `getAuthIdentifier()` returns: number, UUID or ULID; numeric ids normalise leading zeros, and other formats such as an email identifier or values over 64 characters are refused) on list calls, resolved through the `Auth:{id}` tag Telescope records on every entry made while the default guard had a user. Index-backed, combinable with other list filters, not valid with `id`, `request_id` or `path`. Coverage note: background work and other-guard requests **may** lack the tag (a console command authenticating via `onceUsingId()` does get tagged); narrowed results name the tag they used.
 **Compact output:** `requests`, `exceptions`, `queries`, `logs` and `http-client` accept `mode: summary` on list calls: counts grouped by class/level/status/SQL shape plus three recent examples, with a compact JSON payload. `mode: full` (the default) keeps the existing table and complete JSON.
 
 ---
@@ -41,6 +43,7 @@ Lists and analyzes HTTP requests recorded by Telescope.
 | `since` | string | — | Only requests recorded at or after this date (Carbon-parsable). Can't be combined with `id` |
 | `until` | string | — | Only requests recorded at or before this date (Carbon-parsable). Can't be combined with `id` |
 | `mode` | string | full | `summary` returns counts by status code plus three recent examples instead of the full table and JSON |
+| `user` | string | — | Only requests made by this authenticated user ID (number, UUID or ULID; uses the `Auth:{id}` tag). Can't be combined with `id` |
 
 **When to use:** Investigating HTTP traffic, finding specific endpoints, understanding request lifecycle.
 
@@ -63,6 +66,7 @@ Lists and analyzes log entries recorded by Telescope.
 | `since` | string | — | Only logs recorded at or after this date (Carbon-parsable). Can't be combined with `id` or `request_id` |
 | `until` | string | — | Only logs recorded at or before this date (Carbon-parsable). Can't be combined with `id` or `request_id` |
 | `mode` | string | full | `summary` returns counts by level plus three recent examples instead of the full table and JSON |
+| `user` | string | — | Only logs recorded under this authenticated user ID (number, UUID or ULID; uses the `Auth:{id}` tag). Can't be combined with `id` or `request_id` |
 
 **When to use:** Reviewing application log output, filtering by severity, finding logs from a specific request.
 
@@ -82,6 +86,7 @@ Displays exceptions recorded by Telescope with complete error details.
 | `since` | string | — | Only exceptions recorded at or after this date (Carbon-parsable). Can't be combined with `id` or `request_id` |
 | `until` | string | — | Only exceptions recorded at or before this date (Carbon-parsable). Can't be combined with `id` or `request_id` |
 | `mode` | string | full | `summary` returns counts by exception class plus three recent examples instead of the full table and JSON |
+| `user` | string | — | Only exceptions recorded under this authenticated user ID (number, UUID or ULID; uses the `Auth:{id}` tag). Can't be combined with `id` or `request_id` |
 
 **When to use:** Investigating application errors, viewing stack traces, finding exceptions from specific requests.
 
@@ -104,6 +109,8 @@ Lists and analyzes database queries recorded by Telescope.
 | `since` | string | — | Only queries recorded at or after this date (Carbon-parsable). Can't be combined with `id`, `path` or `request_id` |
 | `until` | string | — | Only queries recorded at or before this date (Carbon-parsable). Can't be combined with `id`, `path` or `request_id` |
 | `mode` | string | full | `summary` returns counts by SQL shape plus three recent examples instead of the full table and JSON |
+| `user` | string | — | Only queries recorded under this authenticated user ID (number, UUID or ULID; uses the `Auth:{id}` tag). Can't be combined with `id`, `path` or `request_id` |
+| `repeated` | boolean | false | Group the request's queries by their prepared-statement fingerprint and report read statements that ran 5+ times (likely N+1) with total time and the first `file:line`. The analysis covers every query of the request (up to 1,000). Requires `request_id` or `path`; not with `mode=summary` |
 
 **Priority:** `path` > `request_id` > generic list.
 
@@ -238,6 +245,7 @@ Lists and analyzes outgoing HTTP requests made by Laravel's HTTP client.
 | `since` | string | — | Only client requests recorded at or after this date (Carbon-parsable). Can't be combined with `id` |
 | `until` | string | — | Only client requests recorded at or before this date (Carbon-parsable). Can't be combined with `id` |
 | `mode` | string | full | `summary` returns counts by status code plus three recent examples instead of the full table and JSON |
+| `user` | string | — | Only client requests made under this authenticated user ID (number, UUID or ULID; uses the `Auth:{id}` tag). Can't be combined with `id` |
 
 **When to use:** Debugging third-party API calls, monitoring outgoing HTTP traffic, checking response times.
 
@@ -351,6 +359,27 @@ Lists and analyzes Redis command executions recorded by Telescope.
 **When to use:** Debugging Redis usage, monitoring command frequency, checking connection and duration.
 
 **Detail view (with `id`):** Shows command name, parameters (truncated to 20 chars each), duration, connection, and result.
+
+---
+
+## stats
+
+Aggregates Telescope entries into hourly or daily counts per entry type. Exact SQL GROUP BY over a `created_at` range (the range filter uses its index) — the trend analysis the dashboard does not offer.
+
+| Parameter | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `group_by` | string | hour | Bucket size. Enum: `hour`, `day` |
+| `type` | string | — | Count only this entry type (e.g. `exception`, `request`, `query`). Omit for all types |
+| `since` | string | −24 hours | Start of the window (Carbon-parsable; explicit offsets convert to the app timezone) |
+| `until` | string | now | End of the window (Carbon-parsable; explicit offsets convert to the app timezone) |
+
+**Output:** one row per bucket with total entries and a per-type breakdown, plus JSON with the same data. The window is shown in the application timezone (also `window.timezone` in JSON).
+
+**Limits:** the window span is capped at 31 days for hourly buckets and 366 days for daily buckets. Windows starting or ending inside a daylight-saving fallback hour in the application timezone are rejected because stored timestamps are wall-clock strings; windows spanning the entire repeated hour are allowed (hourly output notes the combined bucket).
+
+**Note:** counts only entries Telescope keeps on its index (`should_display_on_index`), the same filter the listings use. Repeated exception classes collapse into their latest occurrence, so older buckets can undercount them.
+
+**When to use:** Rate checks after a deploy ("errors per hour since 15:00"), spotting spikes, and answering "how many X per hour/day" questions the other tools cannot answer.
 
 ---
 
