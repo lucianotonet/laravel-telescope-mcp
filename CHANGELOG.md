@@ -2,7 +2,7 @@
 
 All notable changes to `laravel-telescope-mcp` will be documented in this file.
 
-## [Unreleased]
+## [1.6.0] - 2026-12-19
 
 ### Added
 - `overview` tool (21st): the full incident picture in one call — exact per-type counts of every stored row with the index-visible breakdown (`counts_index_visible`; Telescope clears `should_display_on_index` on earlier occurrences of a repeated exception family), top exception classes scanned from index-visible entries, the slowest request and failed jobs queued in the window whose status is failed (status is updated on the original enqueue entry, so failures after the queue time stay attributed to enqueue time) for a `since`/`until` window (default last 24 hours, max span 366 days; fractional bounds preserved in output and follow-ups), with suggested next steps and bounded scans that keep only aggregates in memory. Scan completeness is checked against the exact index-visible SQL counts and partial scans report `X of Y in-window entries covered` and point to the dedicated tools with their `before` cursor. (#41)
