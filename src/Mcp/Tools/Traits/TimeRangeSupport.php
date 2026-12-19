@@ -8,6 +8,7 @@ use Illuminate\Support\Facades\DB;
 use Laravel\Mcp\Request;
 use Laravel\Mcp\Response;
 use Laravel\Telescope\Contracts\EntriesRepository;
+use Laravel\Telescope\Storage\DatabaseEntriesRepository;
 use Laravel\Telescope\Storage\EntryQueryOptions;
 use LucianoTonet\TelescopeMcp\Support\DateFormatter;
 
@@ -100,7 +101,7 @@ trait TimeRangeSupport
      * Read a time window, newest first, keeping entries $filter accepts.
      *
      * @param  (callable(object): bool)|null  $filter
-     * @return array{matches: array<int, object>, read: int, pages: int, last: object|null, exhausted: bool, empty: bool}
+     * @return array{matches: array<int, object>, read: int, in_window: int, pages: int, last: object|null, exhausted: bool, verified: bool, empty: bool}
      */
     protected function readEntriesInTimeRange(
         EntriesRepository $repository,
@@ -117,9 +118,11 @@ trait TimeRangeSupport
         $matches = [];
         $seen = [];
         $read = 0;
+        $inWindow = 0;
         $pages = 0;
         $last = null;
         $exhausted = false;
+        $verified = true;
         $before = $request->get('before') !== null ? max(1, $request->integer('before')) : null;
 
         do {
@@ -142,6 +145,9 @@ trait TimeRangeSupport
             $rawPage = $entries->count() < $window
                 ? $this->rawPageInfo($repository, $type, $window, $before, $tag)
                 : null;
+            if ($rawPage === null && $entries->count() < $window && $repository instanceof DatabaseEntriesRepository) {
+                $verified = false;
+            }
             $rawCount = $rawPage['count'] ?? null;
             $rawLastSequence = $rawPage['lastSequence'] ?? null;
 
@@ -193,6 +199,8 @@ trait TimeRangeSupport
                     continue;
                 }
 
+                $inWindow++;
+
                 if ($filter !== null && ! $filter($entry)) {
                     continue;
                 }
@@ -230,9 +238,11 @@ trait TimeRangeSupport
         return [
             'matches' => $matches,
             'read' => $read,
+            'in_window' => $inWindow,
             'pages' => $pages,
             'last' => $last,
             'exhausted' => $exhausted,
+            'verified' => $verified,
             'empty' => $read === 0,
         ];
     }
@@ -247,7 +257,7 @@ trait TimeRangeSupport
      */
     protected function rawPageInfo(EntriesRepository $repository, string $type, int $window, ?int $before, ?string $tag): ?array
     {
-        if (! $repository instanceof \Laravel\Telescope\Storage\DatabaseEntriesRepository) {
+        if (! $repository instanceof DatabaseEntriesRepository) {
             return null;
         }
 
@@ -284,6 +294,8 @@ trait TimeRangeSupport
                 'lastSequence' => $sequences->last() === null ? null : (int) $sequences->last(),
             ];
         } catch (\Throwable $e) {
+            report($e);
+
             return null;
         }
     }

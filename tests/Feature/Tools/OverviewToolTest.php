@@ -36,6 +36,14 @@ test('overview returns exact counts, top exceptions and the slowest request in o
     TelescopeTestHelpers::createTelescopeEntry(['type' => 'exception', 'batch_id' => 'batch-fast', 'content' => ['class' => \TypeError::class, 'message' => 'types']]);
     TelescopeTestHelpers::createTelescopeEntry(['type' => 'job', 'batch_id' => 'batch-jobs', 'content' => ['status' => 'failed', 'name' => 'ExportJob']]);
     TelescopeTestHelpers::createTelescopeEntry(['type' => 'job', 'batch_id' => 'batch-jobs', 'content' => ['status' => 'processed', 'name' => 'PingJob']]);
+    // Failed status is updated on the original enqueue entry: this job was
+    // queued 3 days ago and stays attributed to that time, outside the window.
+    TelescopeTestHelpers::createTelescopeEntry([
+        'type' => 'job',
+        'batch_id' => 'batch-old-job',
+        'content' => ['status' => 'failed', 'name' => 'OldFailedJob'],
+        'created_at' => now()->subDays(3)->format('Y-m-d H:i:s'),
+    ]);
     TelescopeTestHelpers::createTelescopeEntry([
         'type' => 'query',
         'batch_id' => $slowBatch,
@@ -47,18 +55,20 @@ test('overview returns exact counts, top exceptions and the slowest request in o
     $text = $response->content()->toArray()['text'] ?? '';
 
     expect($text)->toContain('Telescope Overview:')
-        ->toContain('Counts (exact SQL, index-visible):')
+        ->toContain('Counts (exact SQL):')
+        ->toContain('Counts are exact SQL rows; index-visible entries (should_display_on_index = true) match Telescope listings')
         ->toContain('exception: 3')
         ->toContain('request: 2')
-        ->toContain('Top exception classes (3 in window):')
+        ->toContain('Top exception classes (3 index-visible in window):')
         ->toContain('RuntimeException: 2 (66.7%)')
         ->toContain('TypeError: 1 (33.3%)')
         ->toContain('Slowest request: POST /api/reprice — 1,500.00 ms')
-        ->toContain('Failed jobs: 1')
+        ->toContain('Failed jobs (queued in window): 1')
         ->toContain('queries --request_id');
 
     $json = overviewJson($text);
     expect($json['counts']['exception'])->toBe(3);
+    expect($json['counts_index_visible']['exception'])->toBe(3);
     expect($json['counts']['request'])->toBe(2);
     expect($json['counts']['job'])->toBe(2);
     expect($json['counts']['query'] ?? null)->toBeNull(); // the query row is 3 days back, outside the window
@@ -82,7 +92,7 @@ test('percentages stay relative to every scanned exception when the top list is 
     $response = (new OverviewTool())->handle(new Request(['since' => '-24 hours']), $this->repository);
     $text = $response->content()->toArray()['text'] ?? '';
 
-    expect($text)->toContain('Top exception classes (35 in window):')
+    expect($text)->toContain('Top exception classes (35 index-visible in window):')
         ->toContain('AException: 10 (28.6%)')
         ->toContain('BException: 8 (22.9%)')
         ->not->toContain('(33.3%)')
@@ -112,7 +122,7 @@ test('the derived numbers say they are partial when the scan hits the page cap',
     $text = $response->content()->toArray()['text'] ?? '';
 
     expect($text)->toContain('Note: the derived numbers above are partial')
-        ->toContain('safety cap on requests: 5000 entries')
+        ->toContain('requests: 5000 entries scanned')
         ->toContain('The scan reads up to 5000 newest entries per type regardless of the window')
         ->toContain('use the dedicated exceptions, requests or jobs tool')
         ->not->toContain('Narrow the window with since/until')
@@ -120,6 +130,7 @@ test('the derived numbers say they are partial when the scan hits the page cap',
 
     $json = overviewJson($text);
     expect($json['derived_from']['requests_scanned'])->toBe(5000);
+    expect($json['derived_from']['requests_verified'])->toBeTrue();
     expect($json['derived_from']['requests_complete'])->toBeFalse();
     expect($json['derived_from']['exceptions_complete'])->toBeTrue();
 });
@@ -242,10 +253,12 @@ test('overview counts only entries kept on Telescope index', function () {
     $text = $response->content()->toArray()['text'] ?? '';
     $json = overviewJson($text);
 
-    expect($text)->toContain('- exception: 1')
-        ->not->toContain('- exception: 2')
-        ->toContain('should_display_on_index');
-    expect($json['counts']['exception'])->toBe(1);
+    expect($text)->toContain('- exception: 2 (1 index-visible)')
+        ->toContain('should_display_on_index')
+        ->toContain('Top exception classes (1 index-visible in window):');
+    expect($json['counts']['exception'])->toBe(2);
+    expect($json['counts_index_visible']['exception'])->toBe(1);
+    expect($json['exceptions_total'])->toBe(1);
 });
 
 test('overview preserves fractional bounds in window, JSON and follow-up commands', function () {
@@ -309,11 +322,16 @@ test('overview does not mark scans complete when the repository drops invalid ro
         'since' => '2026-12-18 11:00:00',
         'until' => '2026-12-18 12:00:00',
     ]), $this->repository);
-    $json = overviewJson($response->content()->toArray()['text'] ?? '');
+    $text = $response->content()->toArray()['text'] ?? '';
+    $json = overviewJson($text);
 
     expect($json['derived_from']['exceptions_scanned'])->toBe(100)
-        ->and($json['derived_from']['exceptions_complete'])->toBeTrue()
-        ->and($json['top_exceptions']['RuntimeException'])->toBe(100);
+        ->and($json['derived_from']['exceptions_in_window'])->toBe(100)
+        ->and($json['derived_from']['exceptions_complete'])->toBeFalse()
+        ->and($json['top_exceptions']['RuntimeException'])->toBe(100)
+        ->and($json['counts']['exception'])->toBe(101)
+        ->and($json['counts_index_visible']['exception'])->toBe(101);
+    expect($text)->toContain('exceptions: 100 of 101 in-window entries covered');
 });
 
 test('overview rounds fractional SQL lower bound up to match instant scan', function () {

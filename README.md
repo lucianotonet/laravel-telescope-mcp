@@ -17,7 +17,7 @@ Telescope MCP exposes all Laravel Telescope telemetry data via the Model Context
 
 On top of exposing every Telescope entry type, the package derives answers the Telescope dashboard itself does not offer — always from data Telescope already records, nothing invented:
 
-- **Full picture in one call (`overview`)** — exact per-type counts of index-visible entries (`should_display_on_index`), top exception classes, the slowest request and failed jobs for a window (max span 366 days) in a single call, instead of five separate tool calls.
+- **Full picture in one call (`overview`)** — exact per-type counts of every stored row plus the index-visible count (Telescope hides earlier occurrences of a repeated exception family from its listings), top exception classes, the slowest request and failed jobs (jobs queued in the window whose status is failed) for a window (max span 366 days) in a single call, instead of five separate tool calls.
 - **Hourly & daily trends (`stats`)** — exact SQL `GROUP BY` counts per entry type over `created_at` (range-filtered on its index, not memory-sampled) for post-deploy checks and incident spikes.
 - **N+1 query detection (`queries --repeated true`)** — groups a request's queries by prepared-statement fingerprint (`hash`) and flags read statements running 5+ times with run count, total duration and originating `file:line`.
 - **Per-user activity (`user`)** — filters `requests`, `exceptions`, `queries`, `logs` and `http-client` by Telescope's indexed `Auth:{id}` tag (supports numeric IDs, UUIDs and ULIDs).
@@ -44,7 +44,7 @@ On top of exposing every Telescope entry type, the package derives answers the T
 
 🔍 **Built for real incident triage — capabilities beyond the Telescope dashboard**
 
-- `overview`: one-call incident picture (exact index-visible counts, top exception classes, slowest request, failed jobs, suggested next steps)
+- `overview`: one-call incident picture (exact counts with index-visible breakdown, top exception classes, slowest request, failed jobs queued in the window, suggested next steps)
 - `stats`: exact hourly/daily SQL counts per entry type for trend analysis
 - `queries --repeated true`: automatic N+1 detection by prepared-statement fingerprint for any `request_id` or `path`
 - `user`: filter `requests`, `exceptions`, `queries`, `logs` and `http-client` by authenticated user (`Auth:{id}` tag)
@@ -426,7 +426,7 @@ All 21 MCP tools are fully operational and provide structured responses with bot
 
 | Tool | Status | Description | Key Parameters |
 | ---- | ------ | ----------- | -------------- |
-| **Overview** | ✅ | Full picture in one call: index-visible counts per type, top exceptions, slowest request, failed jobs | `since`, `until` |
+| **Overview** | ✅ | Full picture in one call: exact counts with index-visible breakdown, top exceptions, slowest request, failed jobs queued in window | `since`, `until` |
 | **Stats** | ✅ | Aggregates entries into hourly/daily counts per type (trend analysis) | `group_by` (`hour`/`day`), `type`, `since`, `until` |
 | **Requests** | ✅ | Records incoming HTTP requests | `id`, `limit`, `method`, `status`, `path`, `before`, `since`, `until`, `mode`, `user` |
 | **Exceptions** | ✅ | Tracks application errors with stack traces | `id`, `request_id`, `limit`, `before`, `since`, `until`, `mode`, `user` |

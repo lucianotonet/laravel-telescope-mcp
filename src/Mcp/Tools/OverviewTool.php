@@ -32,6 +32,9 @@ class OverviewTool extends Tool
     /** Keep the exact SQL count and pair of bounded scans from covering an unbounded range. */
     protected const MAX_WINDOW_DAYS = 366;
 
+    /** Page size used by the bounded derived scans; the cap is MAX_TIME_RANGE_PAGES pages. */
+    protected const SCAN_PAGE_SIZE = 100;
+
     public function handle(Request $request, EntriesRepository $repository): Response
     {
         try {
@@ -64,41 +67,76 @@ class OverviewTool extends Tool
             }
 
             $counts = $this->countsByType($lowerBound, $upperBound);
+
+            $exceptionCounts = [];
+            $slowest = null;
+            $failedJobs = 0;
+
             $scans = [
-                'exceptions' => $this->derive($repository, EntryType::EXCEPTION, $since, $until, $request),
-                'requests' => $this->derive($repository, EntryType::REQUEST, $since, $until, $request),
-                'jobs' => $this->derive($repository, EntryType::JOB, $since, $until, $request, fn($entry) => strtolower((string) ($entry->content['status'] ?? '')) === 'failed'),
+                'exceptions' => $this->derive(
+                    $repository,
+                    EntryType::EXCEPTION,
+                    $since,
+                    $until,
+                    $request,
+                    function ($entry) use (&$exceptionCounts): bool {
+                        $class = ResultSummarizer::key($entry->content['class'] ?? 'Unknown');
+                        $exceptionCounts[$class] = ($exceptionCounts[$class] ?? 0) + 1;
+
+                        return false;
+                    }
+                ),
+                'requests' => $this->derive(
+                    $repository,
+                    EntryType::REQUEST,
+                    $since,
+                    $until,
+                    $request,
+                    function ($entry) use (&$slowest): bool {
+                        $duration = $entry->content['duration'] ?? 0;
+                        if ($slowest === null || $duration > $slowest['duration']) {
+                            $slowest = [
+                                'id' => $entry->id,
+                                'method' => ResultSummarizer::short($entry->content['method'] ?? 'Unknown', 20),
+                                'uri' => ResultSummarizer::short($entry->content['uri'] ?? 'Unknown', 120),
+                                'duration' => $duration,
+                                'created_at' => DateFormatter::format($entry->createdAt ?? null),
+                            ];
+                        }
+
+                        return false;
+                    }
+                ),
+                'jobs' => $this->derive(
+                    $repository,
+                    EntryType::JOB,
+                    $since,
+                    $until,
+                    $request,
+                    function ($entry) use (&$failedJobs): bool {
+                        if (strtolower((string) ($entry->content['status'] ?? '')) === 'failed') {
+                            $failedJobs++;
+                        }
+
+                        return false;
+                    }
+                ),
             ];
 
-            $topExceptions = [];
-            foreach ($scans['exceptions']['matches'] as $entry) {
-                $class = ResultSummarizer::key($entry->content['class'] ?? 'Unknown');
-                $topExceptions[$class] = ($topExceptions[$class] ?? 0) + 1;
-            }
-
-            // Percentages are relative to every scanned exception, not to the
-            // top handful the output shows.
+            $topExceptions = $exceptionCounts;
+            // Percentages are relative to every index-visible exception in the
+            // window, not to the top handful the output shows.
             $totalExceptions = array_sum($topExceptions);
             arsort($topExceptions);
             $topExceptions = array_slice($topExceptions, 0, 5, true);
 
-            $slowest = null;
-            foreach ($scans['requests']['matches'] as $entry) {
-                $duration = $entry->content['duration'] ?? 0;
-                if ($slowest === null || $duration > $slowest['duration']) {
-                    $slowest = [
-                        'id' => $entry->id,
-                        'method' => $entry->content['method'] ?? 'Unknown',
-                        'uri' => $entry->content['uri'] ?? 'Unknown',
-                        'duration' => $duration,
-                        'created_at' => DateFormatter::format($entry->createdAt ?? null),
-                    ];
-                }
-            }
-
-            return $this->render($since, $until, $counts, $topExceptions, $totalExceptions, $scans, $slowest);
-        } catch (\Throwable $e) {
+            return $this->render($since, $until, $counts, $topExceptions, $totalExceptions, $scans, $slowest, $failedJobs);
+        } catch (\InvalidArgumentException $e) {
             return Response::error('Error: ' . $e->getMessage());
+        } catch (\Throwable $e) {
+            report($e);
+
+            return Response::error('Error: failed to build overview. Check the server logs for details.');
         }
     }
 
@@ -111,28 +149,50 @@ class OverviewTool extends Tool
     }
 
     /**
-     * Exact counts per entry type: one indexed SQL GROUP BY over the window.
+     * Exact counts per entry type: one indexed SQL GROUP BY over the window,
+     * returning every stored row (`total`) plus the index-visible subset.
      *
-     * `should_display_on_index` replicates the filter the repository applies
-     * to every listing without a tag/batch (EntryModel::filter), so these
-     * numbers are the ones a drill-down would show.
+     * Telescope clears `should_display_on_index` on earlier occurrences of a
+     * repeated exception family, so the visible count is what listings and
+     * the derived scans see while the total still counts every occurrence.
+     *
+     * @return array{total: array<string, int>, visible: array<string, int>}
      */
     protected function countsByType(string $lowerBound, string $upperBound): array
     {
-        return DB::connection($this->getTelescopeConnection())
-            ->table('telescope_entries')
-            ->where('created_at', '>=', $lowerBound)
-            ->where('created_at', '<=', $upperBound)
-            ->where('should_display_on_index', true)
-            ->groupBy('type')
-            ->selectRaw('type, COUNT(*) as total')
-            ->pluck('total', 'type')
-            ->all();
+        $connection = $this->getTelescopeConnection();
+        $byType = function (bool $visibleOnly) use ($connection, $lowerBound, $upperBound): array {
+            $query = DB::connection($connection)
+                ->table('telescope_entries')
+                ->where('created_at', '>=', $lowerBound)
+                ->where('created_at', '<=', $upperBound);
+
+            if ($visibleOnly) {
+                $query->where('should_display_on_index', true);
+            }
+
+            return $query->groupBy('type')
+                ->selectRaw('type, COUNT(*) as total')
+                ->pluck('total', 'type')
+                ->map(fn($total): int => (int) $total)
+                ->all();
+        };
+
+        $total = $byType(false);
+        $visible = $byType(true);
+        foreach ($total as $type => $count) {
+            $visible[$type] ??= 0;
+        }
+
+        return ['total' => $total, 'visible' => $visible];
     }
 
     /**
      * Content-derived numbers scan the entry stream like the list tools do,
-     * stopping at actual exhaustion or the trait's page safety cap.
+     * stopping at actual exhaustion or the trait's page safety cap. The
+     * filter collects only aggregates and returns false, so matches stay empty
+     * and the scan never retains EntryResults (full request/exception payloads)
+     * in memory.
      */
     protected function derive(EntriesRepository $repository, string $type, $since, $until, Request $request, ?callable $filter = null): array
     {
@@ -143,16 +203,16 @@ class OverviewTool extends Tool
             $type,
             $request,
             1,
-            $filter,
+            $filter ?? fn(): bool => false,
             $since,
             $until,
-            100,
+            self::SCAN_PAGE_SIZE,
             null,
             false
         );
     }
 
-    protected function render($since, $until, array $counts, array $topExceptions, int $totalExceptions, array $scans, ?array $slowest): Response
+    protected function render($since, $until, array $counts, array $topExceptions, int $totalExceptions, array $scans, ?array $slowest, int $failedJobs): Response
     {
         $formatBound = fn(CarbonInterface $value): string => (int) $value->format('u') > 0
             ? $value->format('Y-m-d H:i:s.u')
@@ -160,22 +220,37 @@ class OverviewTool extends Tool
         $sinceFormatted = $formatBound($since);
         $untilFormatted = $formatBound($until);
 
+        $derived = [];
+        $scanTypes = ['exceptions' => EntryType::EXCEPTION, 'requests' => EntryType::REQUEST, 'jobs' => EntryType::JOB];
+        foreach ($scans as $key => $scan) {
+            $expected = (int) ($counts['visible'][$scanTypes[$key]] ?? 0);
+            $covered = (int) ($scan['in_window'] ?? 0);
+            $complete = $scan['verified'] && $covered >= $expected && ($scan['exhausted'] || $covered === $expected);
+            $derived[$key] = ['expected' => $expected, 'covered' => $covered, 'complete' => $complete, 'verified' => $scan['verified']];
+        }
+
         $output = "Telescope Overview:\n\n";
         $output .= "Window: {$sinceFormatted} → {$untilFormatted}\n\n";
 
-        $output .= "Counts (exact SQL, index-visible):\n";
-        if ($counts === []) {
+        $output .= "Counts (exact SQL):\n";
+        if ($counts['total'] === []) {
             $output .= "- No entries in the window.\n";
         } else {
-            arsort($counts);
-            foreach ($counts as $type => $total) {
-                $output .= "- {$type}: {$total}\n";
+            $ordered = $counts['total'];
+            arsort($ordered);
+            foreach ($ordered as $type => $total) {
+                $visible = $counts['visible'][$type] ?? 0;
+                $line = "- {$type}: {$total}";
+                if ($type === EntryType::EXCEPTION || $visible !== $total) {
+                    $line .= " ({$visible} index-visible)";
+                }
+                $output .= $line . "\n";
             }
         }
-        $output .= "\nCounts only include entries Telescope keeps on its index (should_display_on_index); earlier occurrences of a repeated exception family may be excluded.\n";
+        $output .= "\nCounts are exact SQL rows; index-visible entries (should_display_on_index = true) match Telescope listings and the derived scans (earlier occurrences of a repeated exception family can be hidden from the index).\n";
 
         if ($topExceptions !== []) {
-            $output .= "\nTop exception classes ({$totalExceptions} in window):\n";
+            $output .= "\nTop exception classes ({$totalExceptions} index-visible in window):\n";
             foreach ($topExceptions as $class => $count) {
                 $percent = $totalExceptions > 0 ? number_format($count / $totalExceptions * 100, 1) : '0.0';
                 $output .= "- " . ResultSummarizer::short($class, 60) . ": {$count} ({$percent}%)\n";
@@ -188,20 +263,24 @@ class OverviewTool extends Tool
             $output .= "  id: {$slowest['id']} (recorded at {$slowest['created_at']})\n";
         }
 
-        $failedJobs = count($scans['jobs']['matches']);
         if ($failedJobs > 0) {
-            $output .= "\nFailed jobs: {$failedJobs}\n";
+            $output .= "\nFailed jobs (queued in window): {$failedJobs}\n";
         }
 
-        $incomplete = array_filter($scans, fn(array $scan) => ! $scan['exhausted']);
+        $incomplete = array_filter($derived, fn(array $scan): bool => ! $scan['complete']);
         if ($incomplete !== []) {
-            $summary = implode(', ', array_map(
-                fn(string $type, array $scan) => "{$type}: {$scan['read']}",
-                array_keys($incomplete),
-                $incomplete
-            ));
-            $output .= "\nNote: the derived numbers above are partial — the scan hit the safety cap on {$summary} entries. "
-                . "The scan reads up to 5000 newest entries per type regardless of the window, so narrowing since/until alone cannot recover entries past the cap; "
+            $scanLimit = self::MAX_TIME_RANGE_PAGES * self::SCAN_PAGE_SIZE;
+            $summary = implode(', ', array_map(function (string $key, array $scan) use ($scans): string {
+                if ($scan['covered'] < $scan['expected']) {
+                    $part = "{$key}: {$scan['covered']} of {$scan['expected']} in-window entries covered";
+                } else {
+                    $part = "{$key}: {$scans[$key]['read']} entries scanned";
+                }
+
+                return $scans[$key]['verified'] ? $part : $part . ' (raw-page probe unverified)';
+            }, array_keys($incomplete), $incomplete));
+            $output .= "\nNote: the derived numbers above are partial — the scan did not cover the window completely ({$summary}). "
+                . "The scan reads up to {$scanLimit} newest entries per type regardless of the window, so narrowing since/until alone cannot recover entries past the cap; "
                 . "use the dedicated exceptions, requests or jobs tool with its filters and before cursor to page further back.\n";
         }
 
@@ -217,16 +296,23 @@ class OverviewTool extends Tool
                 'since' => $sinceFormatted,
                 'until' => $untilFormatted,
             ],
-            'counts' => (object) $counts,
+            'counts' => (object) $counts['total'],
+            'counts_index_visible' => (object) $counts['visible'],
             'exceptions_total' => $totalExceptions,
             'top_exceptions' => (object) $topExceptions,
             'derived_from' => [
                 'exceptions_scanned' => $scans['exceptions']['read'],
-                'exceptions_complete' => $scans['exceptions']['exhausted'],
+                'exceptions_in_window' => $derived['exceptions']['covered'],
+                'exceptions_verified' => $derived['exceptions']['verified'],
+                'exceptions_complete' => $derived['exceptions']['complete'],
                 'requests_scanned' => $scans['requests']['read'],
-                'requests_complete' => $scans['requests']['exhausted'],
+                'requests_in_window' => $derived['requests']['covered'],
+                'requests_verified' => $derived['requests']['verified'],
+                'requests_complete' => $derived['requests']['complete'],
                 'jobs_scanned' => $scans['jobs']['read'],
-                'jobs_complete' => $scans['jobs']['exhausted'],
+                'jobs_in_window' => $derived['jobs']['covered'],
+                'jobs_verified' => $derived['jobs']['verified'],
+                'jobs_complete' => $derived['jobs']['complete'],
             ],
             'slowest_request' => $slowest,
             'failed_jobs' => $failedJobs,
