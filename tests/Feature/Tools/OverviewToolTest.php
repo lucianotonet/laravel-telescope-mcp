@@ -48,7 +48,7 @@ test('overview returns exact counts, top exceptions and the slowest request in o
         ->toContain('Counts (exact SQL):')
         ->toContain('exception: 3')
         ->toContain('request: 2')
-        ->toContain('Top exception classes (of 3 scanned):')
+        ->toContain('Top exception classes (3 in window):')
         ->toContain('RuntimeException: 2 (66.7%)')
         ->toContain('TypeError: 1 (33.3%)')
         ->toContain('Slowest request: POST /api/reprice — 1,500.00 ms')
@@ -79,7 +79,7 @@ test('percentages stay relative to every scanned exception when the top list is 
     $response = (new OverviewTool())->handle(new Request(['since' => '-24 hours']), $this->repository);
     $text = $response->content()->toArray()['text'] ?? '';
 
-    expect($text)->toContain('Top exception classes (of 35 scanned):')
+    expect($text)->toContain('Top exception classes (35 in window):')
         ->toContain('AException: 10 (28.6%)')
         ->toContain('BException: 8 (22.9%)')
         ->not->toContain('(33.3%)')
@@ -179,18 +179,58 @@ test('overview rejects a reversed window', function () {
     expect($response->content()->toArray()['text'] ?? '')->toContain('since must be earlier than or equal to until');
 });
 
-test('overview rejects bounds inside a DST fallback hour', function () {
+test('overview rejects bounds inside a DST fallback hour and allows spanning it', function () {
     config(['app.timezone' => 'America/New_York']);
 
-    $response = (new OverviewTool())->handle(new Request([
+    $inverted = (new OverviewTool())->handle(new Request([
         'since' => '2026-11-01T01:45:00-04:00',
         'until' => '2026-11-01T01:15:00-05:00',
     ]), $this->repository);
 
-    expect($response->isError())->toBeTrue();
-    expect($response->content()->toArray()['text'] ?? '')->toContain('daylight-saving fallback hour');
+    expect($inverted->isError())->toBeTrue();
+    expect($inverted->content()->toArray()['text'] ?? '')->toContain('daylight-saving fallback hour');
+
+    $untilInFallback = (new OverviewTool())->handle(new Request([
+        'since' => '2026-11-01T00:30:00-04:00',
+        'until' => '2026-11-01T01:30:00-04:00',
+    ]), $this->repository);
+
+    expect($untilInFallback->isError())->toBeTrue();
+    expect($untilInFallback->content()->toArray()['text'] ?? '')->toContain('daylight-saving fallback hour');
+
+    $spanned = (new OverviewTool())->handle(new Request([
+        'since' => '2026-11-01T00:30:00-04:00',
+        'until' => '2026-11-01T02:30:00-05:00',
+    ]), $this->repository);
+
+    expect($spanned->isError())->toBeFalse();
 
     config(['app.timezone' => 'UTC']);
+});
+
+test('overview counts only entries kept on Telescope index', function () {
+    TelescopeTestHelpers::createTelescopeEntry([
+        'type' => 'exception',
+        'content' => ['class' => \RuntimeException::class, 'message' => 'visible'],
+        'created_at' => '2026-12-18 11:10:00',
+    ]);
+    TelescopeTestHelpers::createTelescopeEntry([
+        'type' => 'exception',
+        'content' => ['class' => \RuntimeException::class, 'message' => 'hidden'],
+        'created_at' => '2026-12-18 11:20:00',
+        'should_display_on_index' => false,
+    ]);
+
+    $response = (new OverviewTool())->handle(new Request([
+        'since' => '2026-12-18 11:00:00',
+        'until' => '2026-12-18 12:00:00',
+    ]), $this->repository);
+    $text = $response->content()->toArray()['text'] ?? '';
+    $json = overviewJson($text);
+
+    expect($text)->toContain('- exception: 1')
+        ->not->toContain('- exception: 2');
+    expect($json['counts']['exception'])->toBe(1);
 });
 
 test('overview rounds fractional SQL lower bound up to match instant scan', function () {

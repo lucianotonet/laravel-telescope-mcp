@@ -11,6 +11,7 @@ All notable changes to `laravel-telescope-mcp` will be documented in this file.
 - `stats` tool (20th): exact hourly/daily counts per entry type, computed with one SQL `GROUP BY` over the `created_at` range (range-filtered on its index, not memory-sampled) — the trend analysis the Telescope dashboard does not offer. Parameters: `group_by` (`hour`/`day`, default `hour`), optional `type`, `since`/`until` (default last 24 hours; spans capped at 31 days hourly / 366 days daily; boundaries inside a DST fallback hour rejected). The bucketing expression adapts to the storage driver (SQLite/MySQL/Postgres `to_char`/SQL Server `CONVERT`). Counts only entries Telescope keeps on its index (`should_display_on_index`), so repeated exception classes collapse into their latest occurrence and older buckets can undercount them. (#44)
 
 ### Fixed
+- `stats` and `overview` now work in apps that use `CarbonImmutable` as the default date class (`Date::use(CarbonImmutable::class)`, as the demo app does): default `since`/`until` bounds are accepted as `CarbonInterface` instead of failing with a `TypeError`.
 - `since`/`until` with an explicit timezone offset or zone (e.g. `2026-12-18T15:00:00-03:00`) are converted to the application timezone before filtering, and naive values are parsed in it; previously the wall-clock string was compared directly against Telescope's stored timestamps, selecting a different window. (#44)
 
 ## [1.5.0] - 2026-12-18

@@ -221,7 +221,7 @@ class OverviewTool extends Tool
         }
 
         if ($topExceptions !== []) {
-            $output .= "\nTop exception classes (of {$totalExceptions} scanned):\n";
+            $output .= "\nTop exception classes ({$totalExceptions} in window):\n";
             foreach ($topExceptions as $class => $count) {
                 $percent = $totalExceptions > 0 ? number_format($count / $totalExceptions * 100, 1) : '0.0';
                 $output .= "- " . ResultSummarizer::short($class, 60) . ": {$count} ({$percent}%)\n";

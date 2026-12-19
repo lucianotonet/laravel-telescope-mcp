@@ -2,7 +2,7 @@
 
 namespace LucianoTonet\TelescopeMcp\Mcp\Tools;
 
-use Carbon\Carbon;
+use Carbon\CarbonInterface;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Illuminate\Support\Facades\DB;
 use Laravel\Mcp\Request;
@@ -128,7 +128,7 @@ class StatsTool extends Tool
         $scope = $type !== null && $type !== '' ? "type: {$type}" : 'all types';
 
         $timezone = $since->getTimezone()->getName();
-        $formatBound = fn(Carbon $value): string => (int) $value->format('u') > 0
+        $formatBound = fn(CarbonInterface $value): string => (int) $value->format('u') > 0
             ? $value->format('Y-m-d H:i:s.u')
             : DateFormatter::format($value);
         $sinceDisplay = $formatBound($since);
@@ -182,7 +182,7 @@ class StatsTool extends Tool
      * rounds up to the next second (so an entry in the preceding second is
      * excluded), while whole-second bounds stay inclusive.
      */
-    protected function sqlLowerBound(Carbon $since): string
+    protected function sqlLowerBound(CarbonInterface $since): string
     {
         if ((int) $since->format('u') > 0) {
             return $since->copy()->startOfSecond()->addSecond()->format('Y-m-d H:i:s');
@@ -201,7 +201,7 @@ class StatsTool extends Tool
      *
      * @return 'none'|'spanned'|'boundary'
      */
-    protected function fallbackHourOverlap(Carbon $since, Carbon $until, string $lowerBound, string $upperBound): string
+    protected function fallbackHourOverlap(CarbonInterface $since, CarbonInterface $until, string $lowerBound, string $upperBound): string
     {
         $localSince = $since->format('Y-m-d H:i:s');
 

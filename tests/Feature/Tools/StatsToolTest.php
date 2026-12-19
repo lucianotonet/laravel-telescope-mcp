@@ -352,3 +352,21 @@ test('stats tool refuses a reversed window', function () {
     expect($response->isError())->toBeTrue();
     expect($response->content()->toArray()['text'] ?? '')->toContain('since must be earlier than or equal to until');
 });
+
+test('stats tool works with CarbonImmutable bounds', function () {
+    \Illuminate\Support\Facades\Date::use(\Carbon\CarbonImmutable::class);
+    try {
+        TelescopeTestHelpers::createTelescopeEntry([
+            'type' => 'exception',
+            'created_at' => now()->format('Y-m-d H:i:s'),
+        ]);
+
+        $response = (new StatsTool())->handle(new Request());
+        $text = $response->content()->toArray()['text'] ?? '';
+
+        expect($response->isError())->toBeFalse()
+            ->and($text)->toContain('exception 1');
+    } finally {
+        \Illuminate\Support\Facades\Date::useDefault();
+    }
+});

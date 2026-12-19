@@ -5,7 +5,7 @@ description: Analyze and debug Laravel applications using Telescope MCP telemetr
 
 # Telescope MCP Debugging
 
-Laravel Telescope MCP exposes real-time application telemetry through 20 MCP tools. Use these tools to inspect, correlate, and debug your Laravel application without touching log files or the Telescope UI.
+Laravel Telescope MCP exposes real-time application telemetry through 21 MCP tools. Use these tools to inspect, correlate, and debug your Laravel application without touching log files or the Telescope UI.
 
 ## Prerequisites
 
@@ -23,6 +23,7 @@ If tools return errors, verify:
 
 | Tool | Description | Key Parameters |
 |------|-------------|----------------|
+| `overview` | One-call picture: exact per-type counts, top exceptions, slowest request, failed jobs | `since`, `until` |
 | `requests` | HTTP requests recorded by Telescope | `method`, `status`, `path`, `include_related`, `include_queries`, `before` |
 | `logs` | Application log entries | `level` (debug/info/notice/warning/error/critical/alert/emergency), `message`, `before` |
 | `exceptions` | Application exceptions with stack traces | `request_id` |
@@ -49,12 +50,12 @@ If tools return errors, verify:
 |------|-------------|----------------|
 | `prune` | Delete old Telescope entries | `hours` (default: 24) — **destructive** |
 
-**Note:** `stats` counts only entries Telescope keeps on its index (`should_display_on_index`): repeated exception classes collapse into their latest occurrence, so older buckets may undercount them.
+**Note:** `stats` and `overview` counts only include entries Telescope keeps on its index (`should_display_on_index`): repeated exception classes collapse into their latest occurrence, so older stats buckets and historical overview counts may undercount them.
 
 ### Common Parameters (listing tools)
 
-- `id` — Retrieve detailed entry by its Telescope ID (not `stats` or `prune`)
-- `limit` — Maximum results to return (default: 50, max: 100; not `stats` or `prune`)
+- `id` — Retrieve detailed entry by its Telescope ID (not `stats`, `overview` or `prune`)
+- `limit` — Maximum results to return (default: 50, max: 100; not `stats`, `overview` or `prune`)
 - `request_id` — Filter entries belonging to a specific HTTP request (available on: logs, exceptions, queries, cache, events, models, views)
 
 ## Common Debugging Workflows

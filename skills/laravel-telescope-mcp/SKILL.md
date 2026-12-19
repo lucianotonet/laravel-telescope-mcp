@@ -1,6 +1,6 @@
 ---
 name: laravel-telescope-mcp
-description: Investigate Laravel runtime behavior through the real 20 Telescope MCP tools, with practical filtering and cross-correlation guidance.
+description: Investigate Laravel runtime behavior through the real 21 Telescope MCP tools, with practical filtering and cross-correlation guidance.
 compatible_agents:
   - Claude Code
   - Cursor
