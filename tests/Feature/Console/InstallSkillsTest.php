@@ -152,11 +152,12 @@ test('detectAiAgents detects existing directories', function () {
     expect($result)->toBeArray();
 });
 
-test('TOOLS.md documents all 20 tools', function () {
+test('TOOLS.md documents all 21 tools', function () {
     $toolsPath = realpath(__DIR__ . '/../../../resources/boost/skills/telescope-mcp-debugging/references/TOOLS.md');
     $content = file_get_contents($toolsPath);
 
     $expectedTools = [
+        'overview',
         'requests',
         'logs',
         'exceptions',
@@ -178,6 +179,8 @@ test('TOOLS.md documents all 20 tools', function () {
         'stats',
         'views',
     ];
+
+    expect(array_unique($expectedTools))->toHaveCount(21);
 
     foreach (array_unique($expectedTools) as $tool) {
         expect($content)->toContain("## {$tool}");

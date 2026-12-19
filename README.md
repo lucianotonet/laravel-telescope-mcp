@@ -17,11 +17,13 @@ Telescope MCP exposes all Laravel Telescope telemetry data via the Model Context
 
 On top of exposing every Telescope entry type, the package derives answers the Telescope dashboard itself does not offer — always from data Telescope already records, nothing invented:
 
-- **Incident time windows** — ask for the exact window ("exceptions between 15:00 and 16:00", "errors from the last 24 hours") instead of paging through recent entries and reading timestamps by eye. [`since` / `until`](#time-windows-since--until) on `requests`, `exceptions`, `queries`, `logs` and `http-client`.
-- **Compact summaries** — [`mode: summary`](#compact-summaries-mode-summary) turns a 60KB list of rows into "22 requests: 68% 200, 14% 500, …" plus the three most recent examples, keeping every AI conversation lean.
-- **Never skip anything silently** — every search reports how far back it scanned and gives the cursor to continue, so a filter or window never hides matches.
-
-More on the roadmap: [N+1 detection](https://github.com/lucianotonet/laravel-telescope-mcp/issues/42), [per-user activity](https://github.com/lucianotonet/laravel-telescope-mcp/issues/43) and [hourly/daily trends](https://github.com/lucianotonet/laravel-telescope-mcp/issues/44).
+- **Full picture in one call (`overview`)** — exact per-type counts of every stored row plus the index-visible count (Telescope hides earlier occurrences of a repeated exception family from its listings), top exception classes, the slowest request and failed jobs (jobs queued in the window whose status is failed) for a window (max span 366 days) in a single call, instead of five separate tool calls.
+- **Hourly & daily trends (`stats`)** — exact SQL `GROUP BY` counts per entry type over `created_at` (range-filtered on its index, not memory-sampled) for post-deploy checks and incident spikes.
+- **N+1 query detection (`queries --repeated true`)** — groups a request's queries by prepared-statement fingerprint (`hash`) and flags read statements running 5+ times with run count, total duration and originating `file:line`.
+- **Per-user activity (`user`)** — filters `requests`, `exceptions`, `queries`, `logs` and `http-client` by Telescope's indexed `Auth:{id}` tag (supports numeric IDs, UUIDs and ULIDs).
+- **Incident time windows (`since` / `until`)** — ask for the exact window ("exceptions between 15:00 and 16:00", "errors from the last 24 hours") instead of paging through recent entries and reading timestamps by eye.
+- **Compact summaries (`mode: summary`)** — turns a 60KB list of rows into "22 requests: 68% 200, 14% 500, …" plus the three most recent examples, keeping every AI conversation lean.
+- **Never skip anything silently** — every search reports how far back it scanned, flags when it hits the safety cap, and gives the `before` cursor to continue.
 
 ## Requirements
 
@@ -36,17 +38,19 @@ More on the roadmap: [N+1 detection](https://github.com/lucianotonet/laravel-tel
 > [!IMPORTANT]
 > The HTTP MCP endpoint is **not authenticated by default**. If you expose it online, enable authentication first (see "Secure Streamable HTTP in IDEs").
 
-**Status**: ✅ **20 MCP tools fully operational and integrated**
+**Status**: ✅ **21 MCP tools fully operational and integrated**
 
-### What's New in v1.5
+### What's New
 
-🔍 **Time windows and compact summaries — the two most requested features**
+🔍 **Built for real incident triage — capabilities beyond the Telescope dashboard**
 
-- `since`/`until` on `requests`, `exceptions`, `queries`, `logs` and `http-client`: query the exact incident window with any Carbon-parsable date (ISO-8601, `-24 hours`, `today`)
-- `mode: summary`: counts by exception class, log level, status code or SQL shape plus three recent examples, instead of 12-62KB responses
-- Both compose with the existing filters and report the cursor to continue searching
+- `overview`: one-call incident picture (exact counts with index-visible breakdown, top exception classes, slowest request, failed jobs queued in the window, suggested next steps)
+- `stats`: exact hourly/daily SQL counts per entry type for trend analysis
+- `queries --repeated true`: automatic N+1 detection by prepared-statement fingerprint for any `request_id` or `path`
+- `user`: filter `requests`, `exceptions`, `queries`, `logs` and `http-client` by authenticated user (`Auth:{id}` tag)
+- `since`/`until` and `mode: summary`: timezone-aware incident windows and compact grouped breakdowns
 
-See [CHANGELOG](CHANGELOG.md) for details. (The v1.x architecture — official [Laravel/MCP](https://github.com/laravel/mcp) integration — is documented there too.)
+See [CHANGELOG](CHANGELOG.md) for full details. (The v1.x architecture — official [Laravel/MCP](https://github.com/laravel/mcp) integration — is documented there too.)
 
 ## Quick Start
  
@@ -157,6 +161,18 @@ claude mcp add -s local -t stdio laravel-telescope php artisan telescope-mcp:ser
   }
 }
 ```
+
+> **Tip (Streamable HTTP):** To connect to a running app over HTTP instead of `stdio` (for example `https://your-local-domain.test/telescope-mcp` or a remote endpoint), use `"url"` instead of `command`/`args`:
+> ```json
+> {
+>   "mcpServers": {
+>     "laravel-telescope": {
+>       "url": "https://your-local-domain.test/telescope-mcp"
+>     }
+>   }
+> }
+> ```
+> If you expose the HTTP endpoint publicly, enable authentication first (see "Secure Streamable HTTP in IDEs").
 
 ### OpenCode
 OpenCode uses a different key and requires the absolute path to `artisan`.
@@ -330,8 +346,17 @@ Once connected, you can use the MCP tools directly in your AI assistant:
 # Error logs from the last 24 hours (relative dates are parsed by Carbon)
 @laravel-telescope-mcp logs --level error --since "-24 hours"
 
+# Start incident triage with a single call
+@laravel-telescope-mcp overview --since "-24 hours"
+
 # Compact breakdown instead of a large list of exception rows
 @laravel-telescope-mcp exceptions --mode summary --limit 50
+
+# Detect N+1 queries on a slow request
+@laravel-telescope-mcp queries --request_id 123456 --repeated true
+
+# Filter activity by authenticated user
+@laravel-telescope-mcp requests --user 7 --since "-1 hour"
 ```
 
 ### Time windows (`since` / `until`)
@@ -397,18 +422,15 @@ The AI will automatically use the appropriate MCP tools to fetch and analyze the
 
 ## Available Tools
 
-All 20 MCP tools are fully operational and provide structured responses with both human-readable text and JSON data.
+All 21 MCP tools are fully operational and provide structured responses with both human-readable text and JSON data.
 
 | Tool | Status | Description | Key Parameters |
 | ---- | ------ | ----------- | -------------- |
-| **Requests** | ✅ | Records incoming HTTP requests | `id`, `limit`, `method`, `status`, `path`, `before`, `since`, `until` |
-| **Exceptions** | ✅ | Tracks application errors with stack traces | `id`, `request_id`, `limit`, `since`, `until` |
-| **Queries** | ✅ | Monitors database queries with performance metrics | `id`, `limit`, `slow` (boolean), `before`, `since`, `until` |
-| **Logs** | ✅ | Records application logs with filtering | `id`, `limit`, `level`, `message`, `before`, `since`, `until` |
-| **HTTP Client** | ✅ | Monitors outgoing HTTP requests | `id`, `limit`, `method`, `status`, `url`, `before`, `since`, `until` |
+| **Overview** | ✅ | Full picture in one call: exact counts with index-visible breakdown, top exceptions, slowest request, failed jobs queued in window | `since`, `until` |
+| **Stats** | ✅ | Aggregates entries into hourly/daily counts per type (trend analysis) | `group_by` (`hour`/`day`), `type`, `since`, `until` |
 | **Requests** | ✅ | Records incoming HTTP requests | `id`, `limit`, `method`, `status`, `path`, `before`, `since`, `until`, `mode`, `user` |
-| **Exceptions** | ✅ | Tracks application errors with stack traces | `id`, `request_id`, `limit`, `mode`, `user` |
-| **Queries** | ✅ | Monitors database queries with performance metrics | `id`, `limit`, `slow` (boolean), `before`, `since`, `until`, `mode`, `user`, `repeated` (boolean, N+1) |
+| **Exceptions** | ✅ | Tracks application errors with stack traces | `id`, `request_id`, `limit`, `before`, `since`, `until`, `mode`, `user` |
+| **Queries** | ✅ | Monitors database queries and detects N+1s (`repeated`) | `id`, `request_id`, `path`, `limit`, `slow` (boolean), `before`, `since`, `until`, `mode`, `user`, `repeated` (boolean) |
 | **Logs** | ✅ | Records application logs with filtering | `id`, `limit`, `level`, `message`, `before`, `since`, `until`, `mode`, `user` |
 | **HTTP Client** | ✅ | Monitors outgoing HTTP requests | `id`, `limit`, `method`, `status`, `url`, `before`, `since`, `until`, `mode`, `user` |
 | **Mail** | ✅ | Monitors email operations | `id`, `limit`, `to`, `subject`, `before` |
@@ -425,13 +447,12 @@ All 20 MCP tools are fully operational and provide structured responses with bot
 | **Gates** | ✅ | Records authorization checks | `id`, `limit`, `ability`, `result`, `before` |
 | **Batches** | ✅ | Lists and analyzes batch operations | `id`, `limit`, `status`, `name`, `before` |
 | **Prune** | ✅ | Removes old Telescope entries | `hours` |
-| **Stats** | ✅ | Aggregates entries into hourly/daily counts per type (trend analysis) | `group_by` (`hour`/`day`), `type`, `since`, `until` |
 
 ## Current Status & Features
 
 ### ✅ **MCP Integration Status**
-- **20 MCP tools operational**: All major Telescope features are now accessible via MCP
-- **Native Cursor integration**: Tools work directly within Cursor without external commands
+- **21 MCP tools operational**: All major Telescope features plus `overview` and `stats` are accessible via MCP
+- **Multi-client support**: Works out of the box with Cursor, Claude Code, Antigravity, Windsurf, Cline, Gemini App, Codex, and OpenCode
 - **Structured responses**: Each tool returns both human-readable text and JSON data
 - **Real-time data access**: Direct access to Telescope telemetry without HTTP requests
 

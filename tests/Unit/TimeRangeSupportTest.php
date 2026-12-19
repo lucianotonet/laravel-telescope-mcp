@@ -254,6 +254,40 @@ test('a bounded read walks further pages when the newest entries are past until'
     expect($read['read'])->toBe(3);
 });
 
+test('a bounded read does not include the same entry twice across overlapping pages', function () {
+    $now = now();
+    $entry4 = timeRangeEntry('e-4', 4, $now->copy()->subMinutes(4));
+    $entry3 = timeRangeEntry('e-3', 3, $now->copy()->subMinutes(3));
+    $entry2 = timeRangeEntry('e-2', 2, $now->copy()->subMinutes(2));
+
+    $repository = Mockery::mock(EntriesRepository::class);
+    $repository->shouldReceive('get')->andReturnUsing(function (string $type, EntryQueryOptions $options) use ($entry4, $entry3, $entry2) {
+        if ($options->beforeSequence === null) {
+            return collect([$entry4, $entry3]);
+        }
+        if ($options->beforeSequence === 3) {
+            return collect([$entry3, $entry2]);
+        }
+
+        return collect([]);
+    });
+
+    $harness = new TimeRangeSupportHarness();
+    $read = $harness->read(
+        $repository,
+        EntryType::EXCEPTION,
+        new Request(),
+        50,
+        null,
+        $now->copy()->subHour(),
+        null,
+        2
+    );
+
+    expect(array_column($read['matches'], 'id'))->toBe(['e-4', 'e-3', 'e-2']);
+    expect($read['exhausted'])->toBeTrue();
+});
+
 test('a bounded read applies the tool filter as well as the dates', function () {
     $now = now();
     $entries = collect([

@@ -1,6 +1,6 @@
 # Telescope MCP Tools Reference
 
-Complete parameter documentation for all 20 MCP tools. Each tool queries Laravel Telescope's recorded entries.
+Complete parameter documentation for all 21 MCP tools. Each tool queries Laravel Telescope's recorded entries.
 
 **Global constraints:** All `limit` parameters cap at 100. All tools return combined human-readable (ASCII table) and structured (JSON) output.
 
@@ -8,6 +8,21 @@ Complete parameter documentation for all 20 MCP tools. Each tool queries Laravel
 
 **User filter:** the same five tools accept `user` (the value `getAuthIdentifier()` returns: number, UUID or ULID; numeric ids normalise leading zeros, and other formats such as an email identifier or values over 64 characters are refused) on list calls, resolved through the `Auth:{id}` tag Telescope records on every entry made while the default guard had a user. Index-backed, combinable with other list filters, not valid with `id`, `request_id` or `path`. Coverage note: background work and other-guard requests **may** lack the tag (a console command authenticating via `onceUsingId()` does get tagged); narrowed results name the tag they used.
 **Compact output:** `requests`, `exceptions`, `queries`, `logs` and `http-client` accept `mode: summary` on list calls: counts grouped by class/level/status/SQL shape plus three recent examples, with a compact JSON payload. `mode: full` (the default) keeps the existing table and complete JSON.
+
+---
+
+## overview
+
+Full picture of Telescope activity for a window in one call: exact per-type counts (SQL), top exception classes, the slowest request and failed jobs.
+
+| Parameter | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `since` | string | −24 hours | Start of the window (Carbon-parsable) |
+| `until` | string | now | End of the window (Carbon-parsable) |
+
+**Note:** `counts` are exact SQL counts of every stored row in the window; `counts_index_visible` is the subset Telescope keeps on its index (`should_display_on_index`, matching Telescope listings). Earlier occurrences of a repeated exception family may be hidden from the index, so text shows both when they differ and the top exception classes are derived from index-visible entries. Failed jobs are jobs **queued in the window** whose status is failed — Telescope updates status on the original enqueue entry, so a failure later than the queue time stays attributed to enqueue time. The derived parts scan entries until exhaustion or the safety cap, keep only aggregates in memory, and compare coverage against the index-visible counts; partial scans say `X of Y in-window entries covered` (or note an unverified probe) and point to the dedicated tool (`before` cursor) to page further back. Window spans are capped at 366 days. JSON includes `counts_index_visible` and `exceptions_index_visible_total` alongside the top 5 so percentages can be recomputed.
+
+**When to use:** the first call in any incident triage, before drilling into specific tools.
 
 ---
 

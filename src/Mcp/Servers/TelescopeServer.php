@@ -69,6 +69,7 @@ class TelescopeServer extends Server
         \LucianoTonet\TelescopeMcp\Mcp\Tools\ViewsTool::class,
         \LucianoTonet\TelescopeMcp\Mcp\Tools\PruneTool::class,
         \LucianoTonet\TelescopeMcp\Mcp\Tools\StatsTool::class,
+        \LucianoTonet\TelescopeMcp\Mcp\Tools\OverviewTool::class,
     ];
 
     /**

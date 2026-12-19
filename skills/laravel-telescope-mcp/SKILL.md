@@ -1,6 +1,6 @@
 ---
 name: laravel-telescope-mcp
-description: Investigate Laravel runtime behavior through the real 20 Telescope MCP tools, with practical filtering and cross-correlation guidance.
+description: Investigate Laravel runtime behavior through the real 21 Telescope MCP tools, with practical filtering and cross-correlation guidance.
 compatible_agents:
   - Claude Code
   - Cursor
@@ -37,7 +37,11 @@ php artisan telescope-mcp:install
 
 Only proceed with tool-driven analysis after installation/configuration is complete.
 
-## Actual toolset (20 tools)
+## Start here: overview
+When asked "what is going on?", run `overview` first (`since`/`until`, default last 24h, max span 366 days): exact per-type counts of every stored row plus the index-visible breakdown, top exception classes from index-visible entries, the slowest request and failed jobs queued in the window in one call. Then drill into the specific tools.
+
+## Actual toolset (21 tools)
+- `overview`
 - `requests`
 - `logs`
 - `exceptions`

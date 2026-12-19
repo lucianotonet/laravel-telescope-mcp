@@ -254,7 +254,10 @@ test('stats tool rejects boundaries inside a daylight-saving fallback hour but a
         'since' => '2026-11-01T00:59:59.500000-04:00',
         'until' => '2026-11-01T02:30:00-05:00',
     ]));
-    expect($roundedIntoFallback->isError())->toBeTrue();
+    expect($roundedIntoFallback->isError())->toBeFalse();
+    expect($roundedIntoFallback->content()->toArray()['text'] ?? '')
+        ->toContain('Window: 2026-11-01 00:59:59.500000 → 2026-11-01 02:30:00 (America/New_York)')
+        ->toContain('both occurrences of that repeated local hour are combined');
 
     $spannedHourly = (new StatsTool())->handle(new Request([
         'since' => '2026-11-01T00:30:00-04:00',
@@ -351,4 +354,22 @@ test('stats tool refuses a reversed window', function () {
 
     expect($response->isError())->toBeTrue();
     expect($response->content()->toArray()['text'] ?? '')->toContain('since must be earlier than or equal to until');
+});
+
+test('stats tool works with CarbonImmutable bounds', function () {
+    \Illuminate\Support\Facades\Date::use(\Carbon\CarbonImmutable::class);
+    try {
+        TelescopeTestHelpers::createTelescopeEntry([
+            'type' => 'exception',
+            'created_at' => now()->format('Y-m-d H:i:s'),
+        ]);
+
+        $response = (new StatsTool())->handle(new Request());
+        $text = $response->content()->toArray()['text'] ?? '';
+
+        expect($response->isError())->toBeFalse()
+            ->and($text)->toContain('exception 1');
+    } finally {
+        \Illuminate\Support\Facades\Date::useDefault();
+    }
 });

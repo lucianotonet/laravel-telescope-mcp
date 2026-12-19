@@ -2,7 +2,7 @@
 
 namespace LucianoTonet\TelescopeMcp\Mcp\Tools;
 
-use Carbon\Carbon;
+use Carbon\CarbonInterface;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Illuminate\Support\Facades\DB;
 use Laravel\Mcp\Request;
@@ -128,7 +128,7 @@ class StatsTool extends Tool
         $scope = $type !== null && $type !== '' ? "type: {$type}" : 'all types';
 
         $timezone = $since->getTimezone()->getName();
-        $formatBound = fn(Carbon $value): string => (int) $value->format('u') > 0
+        $formatBound = fn(CarbonInterface $value): string => (int) $value->format('u') > 0
             ? $value->format('Y-m-d H:i:s.u')
             : DateFormatter::format($value);
         $sinceDisplay = $formatBound($since);
@@ -175,80 +175,6 @@ class StatsTool extends Tool
         ];
 
         return Response::text($output . "\n\n--- JSON Data ---\n" . json_encode($json, JSON_PRETTY_PRINT));
-    }
-
-    /**
-     * Stored timestamps have whole-second precision: a fractional lower bound
-     * rounds up to the next second (so an entry in the preceding second is
-     * excluded), while whole-second bounds stay inclusive.
-     */
-    protected function sqlLowerBound(Carbon $since): string
-    {
-        if ((int) $since->format('u') > 0) {
-            return $since->copy()->startOfSecond()->addSecond()->format('Y-m-d H:i:s');
-        }
-
-        return $since->format('Y-m-d H:i:s');
-    }
-
-    /**
-     * Telescope stores `created_at` as naive wall-clock strings in the app
-     * timezone. When a boundary falls inside a daylight-saving fallback hour
-     * (or the formatted bounds invert), SQL cannot isolate the requested
-     * instant — return 'boundary' so the caller gets an error. When the window
-     * completely spans the repeated hour, every entry in both occurrences is
-     * safely included — return 'spanned' so hourly output can note the merge.
-     *
-     * @return 'none'|'spanned'|'boundary'
-     */
-    protected function fallbackHourOverlap(Carbon $since, Carbon $until, string $lowerBound, string $upperBound): string
-    {
-        $localSince = $since->format('Y-m-d H:i:s');
-
-        if ($localSince > $upperBound) {
-            return 'boundary';
-        }
-
-        try {
-            $transitions = $since->getTimezone()->getTransitions(
-                $since->getTimestamp() - 86400,
-                $until->getTimestamp() + 86400
-            );
-        } catch (\Throwable $e) {
-            return 'none';
-        }
-
-        if (! is_array($transitions) || count($transitions) < 2) {
-            return 'none';
-        }
-
-        $spanned = false;
-
-        for ($i = 1; $i < count($transitions); $i++) {
-            $oldOffset = $transitions[$i - 1]['offset'];
-            $newOffset = $transitions[$i]['offset'];
-
-            if ($newOffset >= $oldOffset) {
-                continue;
-            }
-
-            // At a fallback, local wall-clock time is repeated between the
-            // post-transition wall time and the pre-transition wall time.
-            $repeatedStart = gmdate('Y-m-d H:i:s', $transitions[$i]['ts'] + $newOffset);
-            $repeatedEnd = gmdate('Y-m-d H:i:s', $transitions[$i]['ts'] + $oldOffset);
-
-            $inRepeated = fn(string $value): bool => $value >= $repeatedStart && $value < $repeatedEnd;
-
-            if ($inRepeated($localSince) || $inRepeated($lowerBound) || $inRepeated($upperBound)) {
-                return 'boundary';
-            }
-
-            if ($localSince < $repeatedStart && $upperBound >= $repeatedEnd) {
-                $spanned = true;
-            }
-        }
-
-        return $spanned ? 'spanned' : 'none';
     }
 
     /**

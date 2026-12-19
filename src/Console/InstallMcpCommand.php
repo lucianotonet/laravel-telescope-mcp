@@ -586,8 +586,8 @@ class InstallMcpCommand extends Command
             $this->newLine();
         }
 
-        $this->line('<fg=green>Available Tools (20 total):</>');
-        $this->line('  requests, logs, exceptions, queries, jobs, cache, commands,');
+        $this->line('<fg=green>Available Tools (21 total):</>');
+        $this->line('  overview, requests, logs, exceptions, queries, jobs, cache, commands,');
         $this->line('  dumps, events, gates, http-client, mail, models, notifications,');
         $this->line('  redis, schedule, views, batches, prune, stats');
         $this->newLine();
