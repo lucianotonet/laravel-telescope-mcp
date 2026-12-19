@@ -254,7 +254,10 @@ test('stats tool rejects boundaries inside a daylight-saving fallback hour but a
         'since' => '2026-11-01T00:59:59.500000-04:00',
         'until' => '2026-11-01T02:30:00-05:00',
     ]));
-    expect($roundedIntoFallback->isError())->toBeTrue();
+    expect($roundedIntoFallback->isError())->toBeFalse();
+    expect($roundedIntoFallback->content()->toArray()['text'] ?? '')
+        ->toContain('Window: 2026-11-01 00:59:59.500000 → 2026-11-01 02:30:00 (America/New_York)')
+        ->toContain('both occurrences of that repeated local hour are combined');
 
     $spannedHourly = (new StatsTool())->handle(new Request([
         'since' => '2026-11-01T00:30:00-04:00',

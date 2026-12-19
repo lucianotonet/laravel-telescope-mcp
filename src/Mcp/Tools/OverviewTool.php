@@ -66,7 +66,9 @@ class OverviewTool extends Tool
                 return Response::error('Error: since or until falls inside a daylight-saving fallback hour in the application timezone and cannot be represented unambiguously against stored timestamps; narrow or widen the window past that hour.');
             }
 
-            $counts = $this->countsByType($lowerBound, $upperBound);
+            $snapshotSequence = $this->snapshotSequence();
+            $counts = $this->countsByType($lowerBound, $upperBound, $snapshotSequence);
+            $scanStartBefore = $snapshotSequence !== null ? $snapshotSequence + 1 : null;
 
             $exceptionCounts = [];
             $slowest = null;
@@ -84,7 +86,8 @@ class OverviewTool extends Tool
                         $exceptionCounts[$class] = ($exceptionCounts[$class] ?? 0) + 1;
 
                         return false;
-                    }
+                    },
+                    $scanStartBefore
                 ),
                 'requests' => $this->derive(
                     $repository,
@@ -105,7 +108,8 @@ class OverviewTool extends Tool
                         }
 
                         return false;
-                    }
+                    },
+                    $scanStartBefore
                 ),
                 'jobs' => $this->derive(
                     $repository,
@@ -119,7 +123,8 @@ class OverviewTool extends Tool
                         }
 
                         return false;
-                    }
+                    },
+                    $scanStartBefore
                 ),
             ];
 
@@ -149,6 +154,20 @@ class OverviewTool extends Tool
     }
 
     /**
+     * Sequence snapshot capping both the exact SQL counts and the derived
+     * scans, so a row inserted after the count cannot be covered by a capped
+     * scan and mask an unread older in-window row.
+     */
+    protected function snapshotSequence(): ?int
+    {
+        $max = DB::connection($this->getTelescopeConnection())
+            ->table('telescope_entries')
+            ->max('sequence');
+
+        return $max === null ? null : (int) $max;
+    }
+
+    /**
      * Exact counts per entry type: one indexed SQL GROUP BY over the window,
      * returning every stored row (`total`) plus the index-visible subset.
      *
@@ -158,14 +177,15 @@ class OverviewTool extends Tool
      *
      * @return array{total: array<string, int>, visible: array<string, int>}
      */
-    protected function countsByType(string $lowerBound, string $upperBound): array
+    protected function countsByType(string $lowerBound, string $upperBound, ?int $maxSequence = null): array
     {
         $connection = $this->getTelescopeConnection();
-        $byType = function (bool $visibleOnly) use ($connection, $lowerBound, $upperBound): array {
+        $byType = function (bool $visibleOnly) use ($connection, $lowerBound, $upperBound, $maxSequence): array {
             $query = DB::connection($connection)
                 ->table('telescope_entries')
                 ->where('created_at', '>=', $lowerBound)
-                ->where('created_at', '<=', $upperBound);
+                ->where('created_at', '<=', $upperBound)
+                ->when($maxSequence !== null, fn($query) => $query->where('sequence', '<=', $maxSequence));
 
             if ($visibleOnly) {
                 $query->where('should_display_on_index', true);
@@ -194,7 +214,7 @@ class OverviewTool extends Tool
      * and the scan never retains EntryResults (full request/exception payloads)
      * in memory.
      */
-    protected function derive(EntriesRepository $repository, string $type, $since, $until, Request $request, ?callable $filter = null): array
+    protected function derive(EntriesRepository $repository, string $type, $since, $until, Request $request, ?callable $filter = null, ?int $startBefore = null): array
     {
         // $limit is unused by the bounded reader; $allowEarlyStop is false so
         // out-of-order buffered writes cannot cause a premature `complete=true`.
@@ -208,7 +228,8 @@ class OverviewTool extends Tool
             $until,
             self::SCAN_PAGE_SIZE,
             null,
-            false
+            false,
+            $startBefore
         );
     }
 

@@ -230,6 +230,13 @@ test('overview rejects bounds inside a DST fallback hour and allows spanning it'
 
     expect($spanned->isError())->toBeFalse();
 
+    $fractionalBeforeFallback = (new OverviewTool())->handle(new Request([
+        'since' => '2026-11-01T00:59:59.500000-04:00',
+        'until' => '2026-11-01T02:30:00-05:00',
+    ]), $this->repository);
+
+    expect($fractionalBeforeFallback->isError())->toBeFalse();
+
     config(['app.timezone' => 'UTC']);
 });
 
@@ -332,6 +339,45 @@ test('overview does not mark scans complete when the repository drops invalid ro
         ->and($json['counts']['exception'])->toBe(101)
         ->and($json['counts_index_visible']['exception'])->toBe(101);
     expect($text)->toContain('exceptions: 100 of 101 in-window entries covered');
+});
+
+test('overview counts and scans the same sequence snapshot', function () {
+    TelescopeTestHelpers::createTelescopeEntry([
+        'type' => 'exception',
+        'content' => ['class' => \RuntimeException::class, 'message' => 'before snapshot'],
+        'created_at' => '2026-12-18 11:00:00',
+    ]);
+    $snapshot = (int) DB::table('telescope_entries')->max('sequence');
+
+    // Arrives after the snapshot: must enter neither the SQL count nor the scans.
+    TelescopeTestHelpers::createTelescopeEntry([
+        'type' => 'exception',
+        'content' => ['class' => \LogicException::class, 'message' => 'after snapshot'],
+        'created_at' => '2026-12-18 11:00:01',
+    ]);
+
+    $tool = new class ($snapshot) extends OverviewTool {
+        public function __construct(private int $snapshot) {}
+
+        protected function snapshotSequence(): ?int
+        {
+            return $this->snapshot;
+        }
+    };
+
+    $response = $tool->handle(new Request([
+        'since' => '2026-12-18 11:00:00',
+        'until' => '2026-12-18 12:00:00',
+    ]), $this->repository);
+    $text = $response->content()->toArray()['text'] ?? '';
+    $json = overviewJson($text);
+
+    expect($json['counts']['exception'])->toBe(1)
+        ->and($json['counts_index_visible']['exception'])->toBe(1)
+        ->and($json['top_exceptions'])->toBe(['RuntimeException' => 1])
+        ->and($json['derived_from']['exceptions_in_window'])->toBe(1)
+        ->and($json['derived_from']['exceptions_complete'])->toBeTrue()
+        ->and($text)->not->toContain('LogicException');
 });
 
 test('overview rounds fractional SQL lower bound up to match instant scan', function () {

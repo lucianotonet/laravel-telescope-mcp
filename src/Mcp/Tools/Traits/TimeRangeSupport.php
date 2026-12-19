@@ -113,7 +113,8 @@ trait TimeRangeSupport
         ?CarbonInterface $until,
         int $window = 100,
         ?string $tag = null,
-        bool $allowEarlyStop = true
+        bool $allowEarlyStop = true,
+        ?int $startBefore = null
     ): array {
         $matches = [];
         $seen = [];
@@ -123,7 +124,9 @@ trait TimeRangeSupport
         $last = null;
         $exhausted = false;
         $verified = true;
-        $before = $request->get('before') !== null ? max(1, $request->integer('before')) : null;
+        $before = $request->get('before') !== null
+            ? max(1, $request->integer('before'))
+            : $startBefore;
 
         do {
             $options = (new EntryQueryOptions())->limit($window);
@@ -362,7 +365,7 @@ trait TimeRangeSupport
 
             $inRepeated = fn(string $value): bool => $value >= $repeatedStart && $value < $repeatedEnd;
 
-            if ($inRepeated($localSince) || $inRepeated($lowerBound) || $inRepeated($upperBound)) {
+            if ($inRepeated($localSince) || $inRepeated($upperBound)) {
                 return 'boundary';
             }
 
