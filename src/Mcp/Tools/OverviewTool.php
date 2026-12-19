@@ -128,6 +128,25 @@ class OverviewTool extends Tool
                 ),
             ];
 
+            // Re-count the index-visible rows after the scans: a new
+            // occurrence of a repeated exception family can hide an older
+            // in-snapshot row while scanning. Taking the smaller visible
+            // count keeps that case complete instead of reporting a false
+            // partial scan; rows simply unreadable by the repository remain
+            // counted and still surface as partial coverage.
+            $scanTypes = [EntryType::EXCEPTION, EntryType::REQUEST, EntryType::JOB];
+            $visibleAfterScans = array_fill_keys($scanTypes, 0);
+            foreach ($this->indexVisibleCounts($lowerBound, $upperBound, $snapshotSequence, $scanTypes) as $type => $total) {
+                if (array_key_exists($type, $visibleAfterScans)) {
+                    $visibleAfterScans[$type] = $total;
+                }
+            }
+            foreach ($visibleAfterScans as $type => $total) {
+                if (array_key_exists($type, $counts['visible'])) {
+                    $counts['visible'][$type] = min($counts['visible'][$type], $total);
+                }
+            }
+
             $topExceptions = $exceptionCounts;
             // Percentages are relative to every index-visible exception in the
             // window, not to the top handful the output shows.
@@ -179,32 +198,50 @@ class OverviewTool extends Tool
      */
     protected function countsByType(string $lowerBound, string $upperBound, ?int $maxSequence = null): array
     {
-        $connection = $this->getTelescopeConnection();
-        $byType = function (bool $visibleOnly) use ($connection, $lowerBound, $upperBound, $maxSequence): array {
-            $query = DB::connection($connection)
-                ->table('telescope_entries')
-                ->where('created_at', '>=', $lowerBound)
-                ->where('created_at', '<=', $upperBound)
-                ->when($maxSequence !== null, fn($query) => $query->where('sequence', '<=', $maxSequence));
+        $total = DB::connection($this->getTelescopeConnection())
+            ->table('telescope_entries')
+            ->where('created_at', '>=', $lowerBound)
+            ->where('created_at', '<=', $upperBound)
+            ->when($maxSequence !== null, fn($query) => $query->where('sequence', '<=', $maxSequence))
+            ->groupBy('type')
+            ->selectRaw('type, COUNT(*) as total')
+            ->pluck('total', 'type')
+            ->map(fn($total): int => (int) $total)
+            ->all();
 
-            if ($visibleOnly) {
-                $query->where('should_display_on_index', true);
-            }
-
-            return $query->groupBy('type')
-                ->selectRaw('type, COUNT(*) as total')
-                ->pluck('total', 'type')
-                ->map(fn($total): int => (int) $total)
-                ->all();
-        };
-
-        $total = $byType(false);
-        $visible = $byType(true);
+        $visible = $this->indexVisibleCounts($lowerBound, $upperBound, $maxSequence);
         foreach ($total as $type => $count) {
             $visible[$type] ??= 0;
         }
 
         return ['total' => $total, 'visible' => $visible];
+    }
+
+    /**
+     * Index-visible counts (`should_display_on_index = true`) for the window
+     * and sequence snapshot, optionally limited to specific entry types.
+     *
+     * @param  array<int, string>|null  $types
+     * @return array<string, int>
+     */
+    protected function indexVisibleCounts(string $lowerBound, string $upperBound, ?int $maxSequence = null, ?array $types = null): array
+    {
+        $query = DB::connection($this->getTelescopeConnection())
+            ->table('telescope_entries')
+            ->where('created_at', '>=', $lowerBound)
+            ->where('created_at', '<=', $upperBound)
+            ->where('should_display_on_index', true)
+            ->when($maxSequence !== null, fn($query) => $query->where('sequence', '<=', $maxSequence));
+
+        if ($types !== null) {
+            $query->whereIn('type', $types);
+        }
+
+        return $query->groupBy('type')
+            ->selectRaw('type, COUNT(*) as total')
+            ->pluck('total', 'type')
+            ->map(fn($total): int => (int) $total)
+            ->all();
     }
 
     /**
@@ -246,7 +283,7 @@ class OverviewTool extends Tool
         foreach ($scans as $key => $scan) {
             $expected = (int) ($counts['visible'][$scanTypes[$key]] ?? 0);
             $covered = (int) ($scan['in_window'] ?? 0);
-            $complete = $scan['verified'] && $covered >= $expected && ($scan['exhausted'] || $covered === $expected);
+            $complete = $covered === $expected || ($scan['verified'] && $scan['exhausted'] && $covered >= $expected);
             $derived[$key] = ['expected' => $expected, 'covered' => $covered, 'complete' => $complete, 'verified' => $scan['verified']];
         }
 
@@ -319,7 +356,7 @@ class OverviewTool extends Tool
             ],
             'counts' => (object) $counts['total'],
             'counts_index_visible' => (object) $counts['visible'],
-            'exceptions_total' => $totalExceptions,
+            'exceptions_index_visible_total' => $totalExceptions,
             'top_exceptions' => (object) $topExceptions,
             'derived_from' => [
                 'exceptions_scanned' => $scans['exceptions']['read'],

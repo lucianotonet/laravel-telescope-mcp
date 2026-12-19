@@ -72,7 +72,7 @@ test('overview returns exact counts, top exceptions and the slowest request in o
     expect($json['counts']['request'])->toBe(2);
     expect($json['counts']['job'])->toBe(2);
     expect($json['counts']['query'] ?? null)->toBeNull(); // the query row is 3 days back, outside the window
-    expect($json['exceptions_total'])->toBe(3);
+    expect($json['exceptions_index_visible_total'])->toBe(3);
     expect($json['slowest_request']['id'])->toBe($slowId);
     expect($json['slowest_request']['duration'])->toBe(1500);
     expect($json['failed_jobs'])->toBe(1);
@@ -265,7 +265,7 @@ test('overview counts only entries kept on Telescope index', function () {
         ->toContain('Top exception classes (1 index-visible in window):');
     expect($json['counts']['exception'])->toBe(2);
     expect($json['counts_index_visible']['exception'])->toBe(1);
-    expect($json['exceptions_total'])->toBe(1);
+    expect($json['exceptions_index_visible_total'])->toBe(1);
 });
 
 test('overview preserves fractional bounds in window, JSON and follow-up commands', function () {
@@ -378,6 +378,107 @@ test('overview counts and scans the same sequence snapshot', function () {
         ->and($json['derived_from']['exceptions_in_window'])->toBe(1)
         ->and($json['derived_from']['exceptions_complete'])->toBeTrue()
         ->and($text)->not->toContain('LogicException');
+});
+
+test('overview marks a scan unverified when the raw-page probe fails', function () {
+    TelescopeTestHelpers::createTelescopeEntry([
+        'type' => 'exception',
+        'content' => ['class' => \RuntimeException::class, 'message' => 'one'],
+        'created_at' => '2026-12-18 11:00:00',
+    ]);
+    TelescopeTestHelpers::createTelescopeEntry([
+        'type' => 'exception',
+        'content' => ['class' => \RuntimeException::class, 'message' => 'two'],
+        'created_at' => '2026-12-18 11:01:00',
+    ]);
+
+    $entry = new EntryResult(
+        'probe-1',
+        999,
+        'batch-probe',
+        EntryType::EXCEPTION,
+        null,
+        ['class' => \RuntimeException::class, 'message' => 'visible'],
+        \Carbon\Carbon::parse('2026-12-18 11:00:30'),
+        []
+    );
+
+    $repository = Mockery::mock(\Laravel\Telescope\Storage\DatabaseEntriesRepository::class);
+    $repository->shouldReceive('get')->andReturnUsing(fn(string $type) => $type === EntryType::EXCEPTION ? collect([$entry]) : collect([]));
+
+    $tool = new class extends OverviewTool {
+        protected function rawPageInfo(EntriesRepository $repository, string $type, int $window, ?int $before, ?string $tag): ?array
+        {
+            return null;
+        }
+    };
+
+    $response = $tool->handle(new Request([
+        'since' => '2026-12-18 11:00:00',
+        'until' => '2026-12-18 12:00:00',
+    ]), $repository);
+    $text = $response->content()->toArray()['text'] ?? '';
+    $json = overviewJson($text);
+
+    expect($json['derived_from']['exceptions_verified'])->toBeFalse()
+        ->and($json['derived_from']['exceptions_complete'])->toBeFalse()
+        ->and($json['derived_from']['exceptions_in_window'])->toBe(1);
+    expect($text)->toContain('exceptions: 1 of 2 in-window entries covered (raw-page probe unverified)');
+});
+
+test('overview hides unexpected error details', function () {
+    $repository = Mockery::mock(EntriesRepository::class);
+    $repository->shouldReceive('get')->andThrow(new \RuntimeException('secret SQL select * from tokens'));
+
+    $response = (new OverviewTool())->handle(new Request(['since' => '-24 hours']), $repository);
+
+    expect($response->isError())->toBeTrue();
+    $text = $response->content()->toArray()['text'] ?? '';
+    expect($text)->toContain('failed to build overview')
+        ->not->toContain('secret SQL');
+});
+
+test('overview does not report a false partial when an older exception is hidden during the scan', function () {
+    $olderUuid = TelescopeTestHelpers::createTelescopeEntry([
+        'type' => 'exception',
+        'content' => ['class' => \RuntimeException::class, 'message' => 'older'],
+        'created_at' => '2026-12-18 11:00:00',
+    ]);
+    TelescopeTestHelpers::createTelescopeEntry([
+        'type' => 'exception',
+        'content' => ['class' => \RuntimeException::class, 'message' => 'newer'],
+        'created_at' => '2026-12-18 11:01:00',
+    ]);
+
+    $tool = new class ($olderUuid) extends OverviewTool {
+        public function __construct(private string $hiddenUuid) {}
+
+        protected function derive(EntriesRepository $repository, string $type, $since, $until, Request $request, ?callable $filter = null, ?int $startBefore = null): array
+        {
+            if ($type === EntryType::EXCEPTION && $this->hiddenUuid !== '') {
+                // A new repeated-family occurrence hiding the older row while
+                // the scan runs: the initial visible count was 2, the scan and
+                // the post-scan count see 1.
+                DB::table('telescope_entries')->where('uuid', $this->hiddenUuid)->update(['should_display_on_index' => false]);
+                $this->hiddenUuid = '';
+            }
+
+            return parent::derive($repository, $type, $since, $until, $request, $filter, $startBefore);
+        }
+    };
+
+    $response = $tool->handle(new Request([
+        'since' => '2026-12-18 11:00:00',
+        'until' => '2026-12-18 12:00:00',
+    ]), $this->repository);
+    $text = $response->content()->toArray()['text'] ?? '';
+    $json = overviewJson($text);
+
+    expect($json['counts']['exception'])->toBe(2)
+        ->and($json['counts_index_visible']['exception'])->toBe(1)
+        ->and($json['derived_from']['exceptions_in_window'])->toBe(1)
+        ->and($json['derived_from']['exceptions_complete'])->toBeTrue()
+        ->and($text)->not->toContain('partial');
 });
 
 test('overview rounds fractional SQL lower bound up to match instant scan', function () {
