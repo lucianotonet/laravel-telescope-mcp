@@ -37,6 +37,10 @@ class OverviewTool extends Tool
         try {
             $timezone = config('app.timezone', 'UTC');
 
+            if ($request->get('before') !== null) {
+                return Response::error("Error: before can't be combined with overview; use since/until to bound the window.");
+            }
+
             [$since, $until] = $this->timeRange($request);
 
             $until ??= now($timezone);
@@ -127,70 +131,6 @@ class OverviewTool extends Tool
     }
 
     /**
-     * Stored timestamps have whole-second precision: a fractional lower bound
-     * rounds up to the next second (so an entry in the preceding second is
-     * excluded), while whole-second bounds stay inclusive.
-     */
-    protected function sqlLowerBound(CarbonInterface $since): string
-    {
-        if ((int) $since->format('u') > 0) {
-            return $since->copy()->startOfSecond()->addSecond()->format('Y-m-d H:i:s');
-        }
-
-        return $since->format('Y-m-d H:i:s');
-    }
-
-    /**
-     * Telescope stores `created_at` as naive wall-clock strings in the app
-     * timezone. When a boundary falls inside a daylight-saving fallback hour
-     * (or the formatted bounds invert), SQL cannot isolate the requested
-     * instant — return 'boundary' so the caller gets an error.
-     *
-     * @return 'none'|'boundary'
-     */
-    protected function fallbackHourOverlap(CarbonInterface $since, CarbonInterface $until, string $lowerBound, string $upperBound): string
-    {
-        $localSince = $since->format('Y-m-d H:i:s');
-
-        if ($localSince > $upperBound) {
-            return 'boundary';
-        }
-
-        try {
-            $transitions = $since->getTimezone()->getTransitions(
-                $since->getTimestamp() - 86400,
-                $until->getTimestamp() + 86400
-            );
-        } catch (\Throwable $e) {
-            return 'none';
-        }
-
-        if (! is_array($transitions) || count($transitions) < 2) {
-            return 'none';
-        }
-
-        for ($i = 1; $i < count($transitions); $i++) {
-            $oldOffset = $transitions[$i - 1]['offset'];
-            $newOffset = $transitions[$i]['offset'];
-
-            if ($newOffset >= $oldOffset) {
-                continue;
-            }
-
-            $repeatedStart = gmdate('Y-m-d H:i:s', $transitions[$i]['ts'] + $newOffset);
-            $repeatedEnd = gmdate('Y-m-d H:i:s', $transitions[$i]['ts'] + $oldOffset);
-
-            $inRepeated = fn(string $value): bool => $value >= $repeatedStart && $value < $repeatedEnd;
-
-            if ($inRepeated($localSince) || $inRepeated($lowerBound) || $inRepeated($upperBound)) {
-                return 'boundary';
-            }
-        }
-
-        return 'none';
-    }
-
-    /**
      * Content-derived numbers scan the entry stream like the list tools do,
      * stopping at actual exhaustion or the trait's page safety cap.
      */
@@ -278,6 +218,7 @@ class OverviewTool extends Tool
                 'until' => $untilFormatted,
             ],
             'counts' => (object) $counts,
+            'exceptions_total' => $totalExceptions,
             'top_exceptions' => (object) $topExceptions,
             'derived_from' => [
                 'exceptions_scanned' => $scans['exceptions']['read'],

@@ -62,6 +62,7 @@ test('overview returns exact counts, top exceptions and the slowest request in o
     expect($json['counts']['request'])->toBe(2);
     expect($json['counts']['job'])->toBe(2);
     expect($json['counts']['query'] ?? null)->toBeNull(); // the query row is 3 days back, outside the window
+    expect($json['exceptions_total'])->toBe(3);
     expect($json['slowest_request']['id'])->toBe($slowId);
     expect($json['slowest_request']['duration'])->toBe(1500);
     expect($json['failed_jobs'])->toBe(1);
@@ -175,6 +176,14 @@ test('overview reports an empty window honestly', function () {
     $response = (new OverviewTool())->handle(new Request(['since' => '2030-01-01', 'until' => '2030-01-02']), $this->repository);
 
     expect($response->content()->toArray()['text'] ?? '')->toContain('No entries in the window.');
+});
+
+test('overview rejects a before cursor', function () {
+    $response = (new OverviewTool())->handle(new Request(['before' => 5]), $this->repository);
+
+    expect($response->isError())->toBeTrue();
+    expect($response->content()->toArray()['text'] ?? '')
+        ->toContain("before can't be combined with overview");
 });
 
 test('overview rejects a reversed window', function () {
