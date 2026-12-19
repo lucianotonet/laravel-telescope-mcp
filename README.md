@@ -17,7 +17,7 @@ Telescope MCP exposes all Laravel Telescope telemetry data via the Model Context
 
 On top of exposing every Telescope entry type, the package derives answers the Telescope dashboard itself does not offer — always from data Telescope already records, nothing invented:
 
-- **Full picture in one call (`overview`)** — exact per-type counts of index-visible entries (`should_display_on_index`), top exception classes, the slowest request and failed jobs for a window in a single call, instead of five separate tool calls.
+- **Full picture in one call (`overview`)** — exact per-type counts of index-visible entries (`should_display_on_index`), top exception classes, the slowest request and failed jobs for a window (max span 366 days) in a single call, instead of five separate tool calls.
 - **Hourly & daily trends (`stats`)** — exact SQL `GROUP BY` counts per entry type over `created_at` (range-filtered on its index, not memory-sampled) for post-deploy checks and incident spikes.
 - **N+1 query detection (`queries --repeated true`)** — groups a request's queries by prepared-statement fingerprint (`hash`) and flags read statements running 5+ times with run count, total duration and originating `file:line`.
 - **Per-user activity (`user`)** — filters `requests`, `exceptions`, `queries`, `logs` and `http-client` by Telescope's indexed `Auth:{id}` tag (supports numeric IDs, UUIDs and ULIDs).

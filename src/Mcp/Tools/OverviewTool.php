@@ -29,6 +29,9 @@ class OverviewTool extends Tool
     protected string $title = 'Telescope Overview';
     protected string $description = 'One-call picture of Telescope activity for a time window: exact counts per entry type, top exception classes, the slowest request and failed jobs.';
 
+    /** Keep the exact SQL count and pair of bounded scans from covering an unbounded range. */
+    protected const MAX_WINDOW_DAYS = 366;
+
     public function handle(Request $request, EntriesRepository $repository): Response
     {
         try {
@@ -44,6 +47,10 @@ class OverviewTool extends Tool
             // `until` is rejected too instead of returning a false empty.
             if ($since->gt($until)) {
                 return Response::error('Error: since must be earlier than or equal to until.');
+            }
+
+            if ($until->gt($since->copy()->addDays(self::MAX_WINDOW_DAYS))) {
+                return Response::error('Error: window too large for overview (max 366 days); narrow since/until.');
             }
 
             $lowerBound = $this->sqlLowerBound($since->copy()->setTimezone($timezone));
@@ -94,7 +101,7 @@ class OverviewTool extends Tool
     public function schema(JsonSchema $schema): array
     {
         return [
-            'since' => $schema->string()->description('Start of the window (anything Carbon can parse, e.g. "2026-02-24 15:00:00" or "-24 hours"). Defaults to 24 hours ago'),
+            'since' => $schema->string()->description('Start of the window (anything Carbon can parse, e.g. "2026-02-24 15:00:00" or "-24 hours"). Defaults to 24 hours ago; max window span is 366 days'),
             'until' => $schema->string()->description('End of the window. Defaults to now'),
         ];
     }
@@ -207,10 +214,16 @@ class OverviewTool extends Tool
 
     protected function render($since, $until, array $counts, array $topExceptions, int $totalExceptions, array $scans, ?array $slowest): Response
     {
-        $output = "Telescope Overview:\n\n";
-        $output .= 'Window: ' . DateFormatter::format($since) . ' → ' . DateFormatter::format($until) . "\n\n";
+        $formatBound = fn(CarbonInterface $value): string => (int) $value->format('u') > 0
+            ? $value->format('Y-m-d H:i:s.u')
+            : DateFormatter::format($value);
+        $sinceFormatted = $formatBound($since);
+        $untilFormatted = $formatBound($until);
 
-        $output .= "Counts (exact SQL):\n";
+        $output = "Telescope Overview:\n\n";
+        $output .= "Window: {$sinceFormatted} → {$untilFormatted}\n\n";
+
+        $output .= "Counts (exact SQL, index-visible):\n";
         if ($counts === []) {
             $output .= "- No entries in the window.\n";
         } else {
@@ -219,6 +232,7 @@ class OverviewTool extends Tool
                 $output .= "- {$type}: {$total}\n";
             }
         }
+        $output .= "\nCounts only include entries Telescope keeps on its index (should_display_on_index); earlier occurrences of a repeated exception family may be excluded.\n";
 
         if ($topExceptions !== []) {
             $output .= "\nTop exception classes ({$totalExceptions} in window):\n";
@@ -247,11 +261,9 @@ class OverviewTool extends Tool
                 $incomplete
             ));
             $output .= "\nNote: the derived numbers above are partial — the scan hit the safety cap on {$summary} entries. "
-                . "Narrow the window with since/until for a complete scan.\n";
+                . "The scan reads up to 5000 newest entries per type regardless of the window, so narrowing since/until alone cannot recover entries past the cap; "
+                . "use the dedicated exceptions, requests or jobs tool with its filters and before cursor to page further back.\n";
         }
-
-        $sinceFormatted = DateFormatter::format($since);
-        $untilFormatted = DateFormatter::format($until);
 
         $output .= "\nNext steps:\n";
         $output .= "- exceptions --mode summary --since '{$sinceFormatted}' --until '{$untilFormatted}' to see all classes in the window\n";
@@ -262,8 +274,8 @@ class OverviewTool extends Tool
 
         $json = [
             'window' => [
-                'since' => DateFormatter::format($since),
-                'until' => DateFormatter::format($until),
+                'since' => $sinceFormatted,
+                'until' => $untilFormatted,
             ],
             'counts' => (object) $counts,
             'top_exceptions' => (object) $topExceptions,

@@ -50,7 +50,7 @@ If tools return errors, verify:
 |------|-------------|----------------|
 | `prune` | Delete old Telescope entries | `hours` (default: 24) — **destructive** |
 
-**Note:** `stats` and `overview` counts only include entries Telescope keeps on its index (`should_display_on_index`): repeated exception classes collapse into their latest occurrence, so older stats buckets and historical overview counts may undercount them.
+**Note:** `stats` and `overview` counts only include entries Telescope keeps on its index (`should_display_on_index`): repeated exception classes collapse into their latest occurrence, so older stats buckets and historical overview counts may undercount them. `overview` window spans are capped at 366 days.
 
 ### Common Parameters (listing tools)
 

@@ -4,6 +4,7 @@ namespace LucianoTonet\TelescopeMcp\Mcp\Tools\Traits;
 
 use Carbon\Carbon;
 use Carbon\CarbonInterface;
+use Illuminate\Support\Facades\DB;
 use Laravel\Mcp\Request;
 use Laravel\Mcp\Response;
 use Laravel\Telescope\Contracts\EntriesRepository;
@@ -132,14 +133,32 @@ trait TimeRangeSupport
             $results = $repository->get($type, $options);
             $entries = collect($results);
 
-            if ($entries->isEmpty()) {
+            // Telescope's DatabaseEntriesRepository limits the SQL page to
+            // `window` rows and then rejects rows whose content is not an
+            // array, so a full raw page can come back shorter (or empty).
+            // Ask the raw table how many rows the page really had before
+            // treating a short collection as the end of the stream.
+            $rawPage = $entries->count() < $window
+                ? $this->rawPageInfo($repository, $type, $window, $before, $tag)
+                : null;
+            $rawCount = $rawPage['count'] ?? null;
+            $rawLastSequence = $rawPage['lastSequence'] ?? null;
+
+            if ($entries->isEmpty() && ($rawCount === null || $rawCount < $window)) {
+                $exhausted = true;
+                break;
+            }
+
+            if ($entries->isEmpty() && $rawLastSequence === null) {
                 $exhausted = true;
                 break;
             }
 
             $pages++;
             $read += $entries->count();
-            $last = $entries->last();
+            if ($entries->isNotEmpty()) {
+                $last = $entries->last();
+            }
             $dated = 0;
             $older = 0;
 
@@ -183,7 +202,8 @@ trait TimeRangeSupport
                 break;
             }
 
-            if ($entries->count() < $window) {
+            $pageSize = $rawCount ?? $entries->count();
+            if ($pageSize < $window) {
                 $exhausted = true;
                 break;
             }
@@ -192,7 +212,7 @@ trait TimeRangeSupport
                 break;
             }
 
-            $before = $entries->last()->sequence ?? null;
+            $before = $rawLastSequence ?? ($entries->last()?->sequence ?? null);
             if ($before === null) {
                 $exhausted = true;
             }
@@ -206,6 +226,57 @@ trait TimeRangeSupport
             'exhausted' => $exhausted,
             'empty' => $read === 0,
         ];
+    }
+
+    /**
+     * Raw page size and oldest sequence for Telescope's database repository,
+     * which can return fewer rows than it read from SQL after rejecting
+     * non-array content. Returns null for other repositories (including test
+     * doubles), where the returned collection size is all that is known.
+     *
+     * @return array{count: int, lastSequence: int|null}|null
+     */
+    protected function rawPageInfo(EntriesRepository $repository, string $type, int $window, ?int $before, ?string $tag): ?array
+    {
+        if (! $repository instanceof \Laravel\Telescope\Storage\DatabaseEntriesRepository) {
+            return null;
+        }
+
+        try {
+            $connection = config('telescope.storage.database.connection', config('database.default'));
+            $query = DB::connection($connection)
+                ->table('telescope_entries')
+                ->where('type', $type)
+                ->when($before !== null, fn($query) => $query->where('sequence', '<', $before));
+
+            if ($tag === null) {
+                $query->where('should_display_on_index', true);
+            } else {
+                $tags = collect(explode(',', $tag))
+                    ->map(fn($tag) => trim($tag))
+                    ->filter()
+                    ->values()
+                    ->all();
+
+                if ($tags !== []) {
+                    $query->whereIn('uuid', function ($query) use ($tags) {
+                        $query->select('entry_uuid')->from('telescope_entries_tags')
+                            ->whereIn('entry_uuid', function ($query) use ($tags) {
+                                $query->select('entry_uuid')->from('telescope_entries_tags')->whereIn('tag', $tags);
+                            });
+                    });
+                }
+            }
+
+            $sequences = $query->orderByDesc('sequence')->limit($window)->pluck('sequence');
+
+            return [
+                'count' => $sequences->count(),
+                'lastSequence' => $sequences->last() === null ? null : (int) $sequences->last(),
+            ];
+        } catch (\Throwable $e) {
+            return null;
+        }
     }
 
     /** The recorded time of an entry, normalised to Carbon. */

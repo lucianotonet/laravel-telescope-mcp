@@ -1,5 +1,7 @@
 <?php
 
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Laravel\Mcp\Request;
 use Laravel\Telescope\Contracts\EntriesRepository;
 use Laravel\Telescope\EntryResult;
@@ -45,7 +47,7 @@ test('overview returns exact counts, top exceptions and the slowest request in o
     $text = $response->content()->toArray()['text'] ?? '';
 
     expect($text)->toContain('Telescope Overview:')
-        ->toContain('Counts (exact SQL):')
+        ->toContain('Counts (exact SQL, index-visible):')
         ->toContain('exception: 3')
         ->toContain('request: 2')
         ->toContain('Top exception classes (3 in window):')
@@ -110,6 +112,9 @@ test('the derived numbers say they are partial when the scan hits the page cap',
 
     expect($text)->toContain('Note: the derived numbers above are partial')
         ->toContain('safety cap on requests: 5000 entries')
+        ->toContain('The scan reads up to 5000 newest entries per type regardless of the window')
+        ->toContain('use the dedicated exceptions, requests or jobs tool')
+        ->not->toContain('Narrow the window with since/until')
         ->not->toContain('0/5000/0');
 
     $json = overviewJson($text);
@@ -229,8 +234,77 @@ test('overview counts only entries kept on Telescope index', function () {
     $json = overviewJson($text);
 
     expect($text)->toContain('- exception: 1')
-        ->not->toContain('- exception: 2');
+        ->not->toContain('- exception: 2')
+        ->toContain('should_display_on_index');
     expect($json['counts']['exception'])->toBe(1);
+});
+
+test('overview preserves fractional bounds in window, JSON and follow-up commands', function () {
+    $response = (new OverviewTool())->handle(new Request([
+        'since' => '2026-02-24 10:00:00.500000',
+        'until' => '2026-02-24 12:00:00.250000',
+    ]), $this->repository);
+    $text = $response->content()->toArray()['text'] ?? '';
+
+    expect($text)->toContain('Window: 2026-02-24 10:00:00.500000 → 2026-02-24 12:00:00.250000')
+        ->toContain("exceptions --mode summary --since '2026-02-24 10:00:00.500000' --until '2026-02-24 12:00:00.250000'")
+        ->toContain("logs --since '2026-02-24 10:00:00.500000' --until '2026-02-24 12:00:00.250000'");
+
+    $json = overviewJson($text);
+    expect($json['window'])->toBe([
+        'since' => '2026-02-24 10:00:00.500000',
+        'until' => '2026-02-24 12:00:00.250000',
+    ]);
+});
+
+test('overview caps the window span', function () {
+    $tooWide = (new OverviewTool())->handle(new Request([
+        'since' => '2025-01-01 00:00:00',
+        'until' => '2026-01-03 00:00:00', // 367 days
+    ]), $this->repository);
+
+    expect($tooWide->isError())->toBeTrue();
+    expect($tooWide->content()->toArray()['text'] ?? '')
+        ->toContain('window too large for overview (max 366 days)');
+
+    $atLimit = (new OverviewTool())->handle(new Request([
+        'since' => '2025-01-01 00:00:00',
+        'until' => '2026-01-02 00:00:00', // 366 days
+    ]), $this->repository);
+
+    expect($atLimit->isError())->toBeFalse();
+});
+
+test('overview does not mark scans complete when the repository drops invalid rows from a full page', function () {
+    $insert = function (string $content, string $at): void {
+        DB::table('telescope_entries')->insert([
+            'uuid' => (string) Str::uuid(),
+            'batch_id' => (string) Str::uuid(),
+            'family_hash' => null,
+            'should_display_on_index' => true,
+            'type' => 'exception',
+            'content' => $content,
+            'created_at' => $at,
+        ]);
+    };
+
+    $insert(json_encode(['class' => \RuntimeException::class, 'message' => 'oldest']), '2026-12-18 11:00:00');
+    // A full 100-row page whose oldest row has non-array content: the real
+    // repository rejects it, returning 99 entries while another page exists.
+    $insert('"not-an-array"', '2026-12-18 11:00:01');
+    for ($i = 0; $i < 99; $i++) {
+        $insert(json_encode(['class' => \RuntimeException::class, 'message' => "recent {$i}"]), '2026-12-18 11:10:00');
+    }
+
+    $response = (new OverviewTool())->handle(new Request([
+        'since' => '2026-12-18 11:00:00',
+        'until' => '2026-12-18 12:00:00',
+    ]), $this->repository);
+    $json = overviewJson($response->content()->toArray()['text'] ?? '');
+
+    expect($json['derived_from']['exceptions_scanned'])->toBe(100)
+        ->and($json['derived_from']['exceptions_complete'])->toBeTrue()
+        ->and($json['top_exceptions']['RuntimeException'])->toBe(100);
 });
 
 test('overview rounds fractional SQL lower bound up to match instant scan', function () {
